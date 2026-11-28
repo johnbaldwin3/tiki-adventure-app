@@ -6,6 +6,7 @@ import {
   matchesSearch,
   parseSearch,
   searchText,
+  matchesExclusions,
   matchesIngredients,
   parseIngredientFilter,
   parseIngredientMatch,
@@ -111,6 +112,20 @@ describe("ingredient filter helpers", () => {
     );
     // "any" is meaningless with a single ingredient, so it's dropped.
     expect(listHref({ ing: ["navy-rum"], match: "any" })).toBe("/?ing=navy-rum");
+    expect(listHref({ ing: ["any-rum"], not: ["lime", "any-gin"], style: ["sour"] })).toBe(
+      "/?ing=any-rum&not=lime,any-gin&style=sour"
+    );
+  });
+
+  it("leaves out drinks that need an excluded ingredient", () => {
+    const daiquiri = new Set(["light-white-rum", "lime", "rich-sugar-syrup"]);
+    expect(matchesExclusions(daiquiri, [])).toBe(true);
+    expect(matchesExclusions(daiquiri, ["lime"])).toBe(false);
+    expect(matchesExclusions(daiquiri, ["falernum"])).toBe(true);
+    expect(matchesExclusions(daiquiri, ["falernum", "lime"])).toBe(false);
+    // Broad picks leave out every bottle of that kind.
+    expect(matchesExclusions(daiquiri, ["any-rum"])).toBe(false);
+    expect(matchesExclusions(daiquiri, ["any-gin"])).toBe(true);
   });
 });
 

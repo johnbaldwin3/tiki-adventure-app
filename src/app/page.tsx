@@ -14,12 +14,13 @@ import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
 import { APP_NAME, collectionCounts, inCollection, parseCollection, TIKI_SLUG, type Collection } from "@/lib/collections";
 import { fetchCollections } from "@/lib/collections-data";
-import { getIngredient, lineIds } from "@/lib/ingredients";
+import { getIngredient, lineIds, resolveLine } from "@/lib/ingredients";
 import { getSpiritGroup, hasIngredientOrGroup, SPIRIT_GROUPS } from "@/lib/spirit-groups";
 import {
   filterCocktails,
   LIST_FILTERS,
   listHref,
+  matchesExclusions,
   matchesIngredients,
   matchesSearch,
   parseSearch,
@@ -65,6 +66,10 @@ export default async function Page({ searchParams }: PageProps<"/">) {
   const recipeDeleted = sp.recipe === "deleted";
   const ingredientIds = parseIngredientFilter(sp.ing, sp.add, (id) => !!getIngredient(id) || !!getSpiritGroup(id));
   const match = parseIngredientMatch(sp.match);
+  // "Without" (?not=, picker submits ?drop=): never also a "with" pick.
+  const withoutIds = parseIngredientFilter(sp.not, sp.drop, (id) => !!getIngredient(id) || !!getSpiritGroup(id)).filter(
+    (id) => !ingredientIds.includes(id)
+  );
   const q = parseSearch(sp.q);
   const style = parseStyleFilter(sp.style);
   const collections: Collection[] = await fetchCollections()
@@ -81,8 +86,9 @@ export default async function Page({ searchParams }: PageProps<"/">) {
   // over-long query shouldn't make a second URL for the same view.
   const badCollection = sp.c !== undefined && sp.c !== cSlug && collections.length > 0;
   const badStyle = sp.style !== undefined && (Array.isArray(sp.style) || style.length === 0 || sp.style !== style.join(","));
-  if (sp.add !== undefined || (sp.q !== undefined && sp.q !== q) || badCollection || badStyle) {
-    redirect(listHref({ c: cSlug, show: filter, ing: ingredientIds, match, q, style }));
+  const badWithout = sp.not !== undefined && (Array.isArray(sp.not) || sp.not !== withoutIds.join(","));
+  if (sp.add !== undefined || sp.drop !== undefined || badWithout || (sp.q !== undefined && sp.q !== q) || badCollection || badStyle) {
+    redirect(listHref({ c: cSlug, show: filter, ing: ingredientIds, match, not: withoutIds, q, style }));
   }
   // Only for signed-in tasters (RLS); null otherwise. Started now, used below.
   const cabinetPromise = fetchCabinet().catch((err) => {
@@ -122,9 +128,22 @@ export default async function Page({ searchParams }: PageProps<"/">) {
       new Set(lineIds(r.ingredientTexts, r.ingredientIds).filter((id): id is string => !!id)),
     ])
   );
+  // For "without": only lines the drink needs (an optional one can be skipped).
+  const neededBySlug = new Map(
+    records.map((r) => [
+      r.slug,
+      new Set(
+        r.ingredientTexts
+          .map((t, i) => resolveLine(t, r.ingredientIds[i]))
+          .filter((l) => !!l && !l.optional)
+          .map((l) => l!.ingredient.id)
+      ),
+    ])
+  );
   const beforeStyle = listed.filter(
     (c) =>
       matchesIngredients(idsBySlug.get(c.slug) ?? new Set(), ingredientIds, match) &&
+      matchesExclusions(neededBySlug.get(c.slug) ?? new Set(), withoutIds) &&
       (q === "" ||
       matchesSearch(
         searchText({
@@ -247,7 +266,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
             return (
               <Link
                 key={col?.slug ?? "all"}
-                href={listHref({ c: col?.slug ?? null, show: filter, ing: ingredientIds, match, q, style })}
+                href={listHref({ c: col?.slug ?? null, show: filter, ing: ingredientIds, match, not: withoutIds, q, style })}
                 scroll={false}
                 aria-current={active ? "page" : undefined}
                 className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold shadow-sm ${
@@ -460,6 +479,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           {filter !== "all" && <input type="hidden" name="show" value={filter} />}
           {ingredientIds.length > 0 && <input type="hidden" name="ing" value={ingredientIds.join(",")} />}
           {match === "any" && <input type="hidden" name="match" value="any" />}
+          {withoutIds.length > 0 && <input type="hidden" name="not" value={withoutIds.join(",")} />}
           {style.length > 0 && <input type="hidden" name="style" value={style.join(",")} />}
           <button
             type="submit"
@@ -471,7 +491,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
         <div className="-mt-1 flex min-h-4 items-center justify-between text-xs">
           {/* The one results count (search and ingredients), always rendered so screen readers announce changes. */}
           <p role="status" className="text-ink-soft">
-            {q !== "" || ingredientIds.length > 0 || style.length > 0
+            {q !== "" || ingredientIds.length > 0 || style.length > 0 || withoutIds.length > 0
               ? `${visible.length} ${visible.length === 1 ? "drink matches" : "drinks match"}${q !== "" ? ` “${q}”` : ""}${
                   ingredientIds.length > 0 ? (q !== "" ? " with those ingredients" : "") : ""
                 }${style.length > 0 && (q !== "" || ingredientIds.length > 0) ? " and styles" : ""}${filter === "tasted" ? " (tasted)" : filter === "untasted" ? " (not tried yet)" : ""}`
@@ -479,7 +499,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           </p>
           {q !== "" && (
             <Link
-              href={listHref({ c: cSlug, show: filter, ing: ingredientIds, match, style })}
+              href={listHref({ c: cSlug, show: filter, ing: ingredientIds, match, not: withoutIds, style })}
               scroll={false}
               className="font-semibold text-teal underline-offset-2 hover:underline"
             >
@@ -494,7 +514,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
             return (
               <Link
                 key={f.value}
-                href={listHref({ c: cSlug, show: f.value, ing: ingredientIds, match, q, style })}
+                href={listHref({ c: cSlug, show: f.value, ing: ingredientIds, match, not: withoutIds, q, style })}
                 scroll={false}
                 aria-current={active ? "page" : undefined}
                 className={`flex-1 rounded-full px-3 py-2 text-center text-sm font-semibold shadow-sm transition-colors ${
@@ -509,7 +529,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           })}
         </nav>
 
-        <StyleFilter c={cSlug} q={q} show={filter} ing={ingredientIds} match={match} selected={style} counts={styleCounts} />
+        <StyleFilter c={cSlug} q={q} show={filter} ing={ingredientIds} match={match} not={withoutIds} selected={style} counts={styleCounts} />
 
         <IngredientFilter
           q={q}
@@ -519,6 +539,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           show={filter}
           selected={ingredientIds}
           match={match}
+          without={withoutIds}
           usageCounts={usageCounts}
           resultCount={visible.length}
         />
@@ -531,7 +552,9 @@ export default async function Page({ searchParams }: PageProps<"/">) {
 
         {visible.length === 0 && !loadError && (
           <p className="rounded-xl bg-card p-4 text-center text-sm text-ink-soft shadow-sm">
-            {style.length > 0
+            {withoutIds.length > 0 && q === "" && ingredientIds.length === 0 && style.length === 0
+              ? `Every drink here${filter === "tasted" ? " we've tasted" : filter === "untasted" ? " not tried yet" : ""} needs something you've left out. Try putting one back.`
+              : style.length > 0
               ? `No drinks here match all of those styles${q !== "" ? ` and “${q}”` : ""}${
                   ingredientIds.length > 0 ? " with those ingredients" : ""
                 }${filter === "tasted" ? " among the tasted ones" : filter === "untasted" ? " among the ones not tried yet" : ""}. Try removing one.`
