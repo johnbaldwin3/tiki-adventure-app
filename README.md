@@ -405,6 +405,7 @@ review pass:
 29. ✅ Invites — members make personal, single-use invite links in Settings (copy, share, "Email it" with a prefilled message in their own mail app, or "Copy email" to paste into any email service; 14-day expiry, cancel any time); a new person joins with their name and email and an emailed code, gets their own household and is connected to whoever invited them, then sees a welcome screen. Settings also lets anyone set a password. Collections, style fixes, our versions and the AI critique are for admins only. Kill switch and caps in `app_settings` (migration 0019)
 30. ✅ How it works — a quick guide to every feature (`/guide`), Help link in the top bar, and a hideable "New here?" card on the home page
 31. ✅ Invite approvals — members' invite links wait for an admin's OK (Approve / Decline in Settings, a count badge on Settings for admins, an email to the admins and to the inviter once approved, via Resend); admins' own links work straight away (migration 0020)
+32. ✅ Order this drink — a button on every recipe that sends another member a link to it (share sheet on phones, Text, Email, Copy link); the link is members-only, so whoever opens it signs in and lands right on the recipe
 
 ## Future ideas (not yet scheduled)
 

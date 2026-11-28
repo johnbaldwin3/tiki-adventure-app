@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { AuthPage } from "@/components/auth-page";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { safeNextPath } from "@/lib/auth/validate";
+import { isSharedDrinkPath } from "@/lib/share-drink";
 import { signIn } from "../auth/actions";
 import { AuthForm } from "../auth/auth-form";
 import { CodeSignInForm } from "../auth/code-sign-in-form";
@@ -34,6 +35,11 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       title="Sign in"
       intro={withPassword ? "Sign in with your email and password." : "We'll email you a short code. No password needed."}
     >
+      {isSharedDrinkPath(next) && (
+        <p role="status" className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
+          <span aria-hidden="true">🍹 </span>Someone sent you a drink. Sign in and we&apos;ll take you right to the recipe.
+        </p>
+      )}
       {sp.error === "link" && (
         <p role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
           That link has expired or was already used. Sign in below, or request a new link.
