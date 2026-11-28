@@ -115,8 +115,8 @@ test("stock the bar, see what we can make, and share it between tasters", async 
   await expect(page).toHaveURL(/\/cabinet\?saved=1$/);
   await expect(page.getByText(/^3 ingredients on the shelf/)).toBeVisible();
   const shelfNow = page.getByRole("region", { name: "On the shelf" });
-  await expect(shelfNow.getByRole("link", { name: "Orgeat (almond) syrup" })).toBeVisible();
-  await expect(shelfNow.getByRole("link", { name: "Pineapple juice" })).toHaveCount(0);
+  await expect(shelfNow.getByRole("link", { name: "Orgeat (almond) syrup", exact: true })).toBeVisible();
+  await expect(shelfNow.getByRole("link", { name: "Pineapple juice", exact: true })).toHaveCount(0);
 
   // Axe on both signed-in pages.
   for (const path of ["/cabinet", "/cabinet/edit"]) {
@@ -177,7 +177,7 @@ test("shopping list: add missing, see what it unlocks, got it, remove", async ({
   await expect(page.getByRole("status")).toContainText("Moved to our bar.");
   await expect(page.getByText(/^2 to buy/)).toBeVisible();
   await page.goto("/cabinet");
-  await expect(page.getByRole("region", { name: "On the shelf" }).getByRole("link", { name: "Navy rum" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "On the shelf" }).getByRole("link", { name: "Navy rum", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /Shopping list \(2\)/ })).toBeVisible();
 
   // Remove one.
@@ -424,4 +424,74 @@ test("type a bottle into our bar (no photo)", async ({ page }, testInfo) => {
   await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=overproof-aged-pot-rum#level-overproof-aged-pot-rum$/);
   await expect(row("Overproof aged pot-still rum")).toContainText("Smith & Cross Traditional Jamaica Rum");
   await expect(row("Overproof aged pot-still rum")).toContainText("about 750 ml");
+});
+
+test("edit one bottle (style, name, size, level), remove it, and clear the whole bar", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet");
+
+  await signIn(page, JOHN, "/cabinet/edit");
+  for (const [family, box] of [
+    ["Rum", /^Navy rum/],
+    ["Juices & purées", /^Pineapple juice/],
+  ] as const) {
+    await openFamily(page, family);
+    await page.getByRole("checkbox", { name: box }).check();
+  }
+  await page.getByRole("button", { name: "Save our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?saved=1$/);
+
+  // Edit Navy rum from the shelf: name, size and a typed level.
+  const shelf = page.getByRole("region", { name: "On the shelf" });
+  await shelf.getByRole("link", { name: "Edit Navy rum" }).click();
+  await expect(page).toHaveURL(/\/cabinet\/bottle\/navy-rum$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Navy rum" })).toBeVisible();
+  await page.getByLabel(/Which bottle/).fill("Pusser's Gunpowder Proof");
+  await page.getByLabel("Bottle size").selectOption("700");
+  await page.getByLabel(/How much is left/).fill("40");
+  await expect(page).toHaveTitle(/Equal Parts/);
+  const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(scan.violations).toEqual([]);
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
+  await expect(page.getByRole("status")).toHaveText("Saved Navy rum.");
+  await expect(shelf).toContainText("Pusser's Gunpowder Proof");
+  await expect(shelf).toContainText("about 280 ml");
+
+  // A bad level is refused; moving to a style already on the shelf is too.
+  await page.goto("/cabinet/bottle/navy-rum");
+  await expect(page.getByLabel(/How much is left/)).toHaveValue("40");
+  await page.getByLabel(/How much is left/).evaluate((el: HTMLInputElement) => {
+    el.type = "text";
+    el.value = "lots";
+  });
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "needs a number" })).toContainText("needs a number from 0 to 100");
+  await page.getByLabel("What it is").selectOption("pineapple-juice");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "already on our shelf" })).toContainText("Pineapple juice is already on our shelf");
+
+  // Change what it is: the bottle moves, keeping its name and level.
+  await page.getByLabel("What it is").selectOption("dark-rum");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=dark-rum$/);
+  await expect(shelf.getByRole("link", { name: "Navy rum", exact: true })).toHaveCount(0);
+  await shelf.getByRole("link", { name: "Edit Dark / black rum" }).click();
+  await expect(page.getByLabel(/Which bottle/)).toHaveValue("Pusser's Gunpowder Proof");
+
+  // Remove it.
+  await page.getByRole("button", { name: /^Remove .* from our bar$/ }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=removed&id=dark-rum$/);
+  await expect(page.getByText(/^1 ingredient on the shelf/)).toBeVisible();
+
+  // Clear everything, after a confirm step that can be backed out of.
+  await page.getByRole("link", { name: "Clear our bar and start fresh" }).click();
+  await expect(page).toHaveURL(/\/cabinet\/clear$/);
+  await expect(page.getByText(/takes all 1 bottle off our shelf/)).toBeVisible();
+  await page.getByRole("link", { name: "Keep our bar" }).click();
+  await expect(page.getByText(/^1 ingredient on the shelf/)).toBeVisible();
+  await page.goto("/cabinet/clear");
+  await page.getByRole("button", { name: "Yes, clear our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?cleared=1$/);
+  await expect(page.getByRole("status")).toContainText("Our bar is cleared.");
+  await expect(page.getByText(/^0 ingredients on the shelf/)).toBeVisible();
 });

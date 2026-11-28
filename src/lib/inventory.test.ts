@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeLeft, fractionLeft, isLow, lowThresholdMl, parseLevel, parseSize, pourLines } from "./inventory";
+import { describeLeft, fractionLeft, isLow, lowThresholdMl, parseLevel, parsePercentLeft, parseSize, percentLeft, pourLines } from "./inventory";
 
 describe("pourLines", () => {
   const painkiller = [
@@ -86,5 +86,25 @@ describe("edge cases", () => {
       { ingredientId: "falernum", ml: 60 },
       { ingredientId: "orgeat-syrup", ml: 15 },
     ]);
+  });
+});
+
+describe("editing one bottle", () => {
+  it("shows a tracked level as a whole percent, blank when not tracked", () => {
+    expect(percentLeft({ sizeMl: 750, remainingMl: 375 })).toBe("50");
+    expect(percentLeft({ sizeMl: 700, remainingMl: 233.3 })).toBe("33");
+    expect(percentLeft({ sizeMl: 750, remainingMl: null })).toBe("");
+    expect(percentLeft({ sizeMl: null, remainingMl: 100 })).toBe("");
+  });
+  it("reads a typed percent", () => {
+    expect(parsePercentLeft("40")).toBe(0.4);
+    expect(parsePercentLeft(" 12.5 % ")).toBe(0.125);
+    expect(parsePercentLeft("0")).toBe(0);
+    expect(parsePercentLeft("100")).toBe(1);
+    expect(parsePercentLeft("")).toBe("untracked");
+    expect(parsePercentLeft(null)).toBe("untracked");
+    expect(parsePercentLeft("101")).toBeNull();
+    expect(parsePercentLeft("-5")).toBeNull();
+    expect(parsePercentLeft("half")).toBeNull();
   });
 });

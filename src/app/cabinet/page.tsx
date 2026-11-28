@@ -160,6 +160,16 @@ export default async function CabinetPage({
           Our bar is saved.
         </p>
       )}
+      {sp.cleared === "1" && (
+        <FocusMessage role="status" className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
+          Our bar is cleared. Add what we have to start fresh.
+        </FocusMessage>
+      )}
+      {(sp.bottle === "saved" || sp.bottle === "removed") && typeof sp.id === "string" && getIngredient(sp.id) && (
+        <FocusMessage role="status" className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
+          {sp.bottle === "saved" ? `Saved ${name(sp.id)}.` : `Took ${name(sp.id)} off our shelf.`}
+        </FocusMessage>
+      )}
 
       <Link
         href="/cabinet/edit"
@@ -344,10 +354,23 @@ export default async function CabinetPage({
                         {isLow(inventory.get(id)!) && <span className="font-semibold text-coral-deep"> (low)</span>}
                       </span>
                     )}
+                    <Link
+                      href={`/cabinet/bottle/${encodeURIComponent(id)}`}
+                      prefetch={false}
+                      className="py-1 font-semibold text-teal underline-offset-2 hover:underline"
+                    >
+                      Edit<span className="sr-only"> {name(id)}</span>
+                    </Link>
                   </span>
                 </li>
               ))}
           </ul>
+          <Link
+            href="/cabinet/clear"
+            className="w-fit px-1 py-1 text-xs font-semibold text-coral-deep underline-offset-2 hover:underline"
+          >
+            Clear our bar and start fresh
+          </Link>
         </section>
       )}
     </PageShell>

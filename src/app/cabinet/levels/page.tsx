@@ -81,6 +81,14 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
                       {name(id)}
                       {bottle && <span className="font-normal text-ink-soft"> · {bottle}</span>}
                     </h2>
+                    <Link
+                      href={`/cabinet/bottle/${encodeURIComponent(id)}`}
+                      className="shrink-0 text-xs font-semibold text-teal underline-offset-2 hover:underline"
+                    >
+                      Edit<span className="sr-only"> {name(id)}</span>
+                    </Link>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2 empty:hidden">
                     {isLow(level) && (
                       <span className="shrink-0 rounded-full border border-coral/40 px-2 py-0.5 text-[11px] font-semibold text-coral-deep">
                         Running low
