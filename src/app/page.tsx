@@ -347,6 +347,12 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           >
             See all our stats <span aria-hidden="true">→</span>
           </Link>
+          <Link
+            href="/members"
+            className="rounded-full px-2 py-1 text-sm font-semibold text-teal underline-offset-2 hover:underline"
+          >
+            The family <span aria-hidden="true">→</span>
+          </Link>
         </div>
       </div>
 
