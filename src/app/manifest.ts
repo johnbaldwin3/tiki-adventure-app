@@ -6,8 +6,14 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Equal Parts",
     short_name: "Equal Parts",
     description: "A home bar for friends & family: tasting log, bar inventory and recipes.",
+    // Fixed identity, so changing start_url later never makes phones see a "new" app.
+    id: "/",
     start_url: "/",
+    scope: "/",
     display: "standalone",
+    // Tapping the icon while the app is already open brings that window back
+    // (Chrome on Android/desktop; other browsers ignore it). "auto" is the fallback.
+    launch_handler: { client_mode: ["focus-existing", "auto"] },
     background_color: "#fff7e8",
     theme_color: "#0b4f4a",
     icons: [
