@@ -46,7 +46,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>Pick a collection at the top: {b("Tiki")}, {b("Classics")}, {b("Prohibition")} or {b("All drinks")}.</>,
       <>Search by name, spirit or ingredient. Partial words work (&quot;pina&quot;, &quot;jamaican falernum&quot;).</>,
       <>{b("All / Tasted / Not yet")} shows everything, only what we&apos;ve tried, or what&apos;s left to try.</>,
-      <>Filter by ingredients (&quot;drinks with lime and falernum&quot;, or &quot;Any rum&quot;) and by style tags like Sour, Spirit-forward, Smoky or Fruity.</>,
+      <>Filter by ingredients (&quot;drinks with lime and falernum&quot;, or &quot;Any rum&quot;), leave out what you&apos;re out of (&quot;No lime&quot;), and filter by style tags like Sour, Spirit-forward, Smoky or Fruity.</>,
       <>Tap a drink for its recipe. The back link takes you to the same spot in the list, filters and all.</>,
       <>Every filtered list is its own link, so you can send one to a friend.</>,
     ],

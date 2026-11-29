@@ -84,6 +84,18 @@ export function matchesIngredients(cocktailIds: Set<string>, selected: string[],
   return match === "all" ? selected.every(has) : selected.some(has);
 }
 
+/**
+ * The "without" filter (?not=lime,any-gin): a drink passes only if it uses
+ * none of these (an id can be a broad spirit pick, so "any-gin" leaves out
+ * every gin drink). Pass the ids of the drink's required lines, so a drink
+ * where the ingredient is only optional still shows. Kept separate from the
+ * "with" filter so other "leave these out" lists (an allergy filter, say)
+ * can reuse it with their own id sets.
+ */
+export function matchesExclusions(cocktailIds: Set<string>, excluded: string[]): boolean {
+  return excluded.every((id) => !hasIngredientOrGroup(cocktailIds, id));
+}
+
 /** Builds a home-list URL, omitting defaults so links stay short and canonical. */
 export function listHref({
   show = "all",
@@ -92,6 +104,7 @@ export function listHref({
   q = "",
   c = null,
   style = [],
+  not = [],
 }: {
   show?: ListFilter;
   ing?: string[];
@@ -101,6 +114,8 @@ export function listHref({
   c?: string | null;
   /** Style tag ids (all of them). */
   style?: string[];
+  /** Ingredient ids the drinks must not use. */
+  not?: string[];
 }): string {
   const params = new URLSearchParams();
   if (c) params.set("c", c);
@@ -108,6 +123,7 @@ export function listHref({
   if (show !== "all") params.set("show", show);
   if (ing.length > 0) params.set("ing", ing.join(","));
   if (ing.length > 1 && match === "any") params.set("match", "any");
+  if (not.length > 0) params.set("not", not.join(","));
   if (style.length > 0) params.set("style", style.join(","));
   const qs = params.toString().replace(/%2C/g, ",");
   return qs ? `/?${qs}` : "/";

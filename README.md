@@ -408,6 +408,7 @@ review pass:
 32. ✅ Order this drink — a button on every recipe that sends another member a link to it (share sheet on phones, Text, Email, Copy link); the link is members-only, so whoever opens it signs in and lands right on the recipe
 33. ✅ The family — every member can see everyone in the app, grouped by bar, with their own bar and friends marked (`/members`, linked from home); names only, ratings stay private (migration 0021)
 34. ✅ Edit one bottle and start fresh — an Edit link on every shelf bottle opens its page (what it is, which bottle, size, a typed "% left", or remove it), and "Clear our bar" (with an are-you-sure step) empties the household's shelf; no database change
+35. ✅ Leave out an ingredient — a "Leave out" picker in the ingredient filter hides drinks that need it ("we're out of lime"), incl. broad picks like "Any gin"; optional lines don't count (`?not=`)
 
 ## Future ideas (not yet scheduled)
 

@@ -14,6 +14,7 @@ export function StyleFilter({
   show,
   ing,
   match,
+  not = [],
   selected,
   counts,
 }: {
@@ -22,10 +23,11 @@ export function StyleFilter({
   show: ListFilter;
   ing: string[];
   match: IngredientMatch;
+  not?: string[];
   selected: string[];
   counts: Record<string, number>;
 }) {
-  const href = (style: string[]) => listHref({ c, q, show, ing, match, style });
+  const href = (style: string[]) => listHref({ c, q, show, ing, match, not, style });
   return (
     <details open={selected.length > 0 || undefined} className="rounded-2xl bg-card p-3 shadow-sm">
       <summary className="cursor-pointer text-sm font-semibold text-teal-deep">
