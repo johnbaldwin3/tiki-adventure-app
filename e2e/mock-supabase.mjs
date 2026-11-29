@@ -46,6 +46,8 @@ const tasters = [
   { id: "taster-sa", initials: "SA", display_name: "Sam", household_id: "household-sa", is_admin: false },
 ];
 const connections = [["taster-fr", "taster-jb"]];
+const SEEDED_TASTERS = new Set(tasters.map((t) => t.id));
+const HOUSEHOLD_NAMES = { "household-jbgm": "John & Genny" };
 
 const cocktails = seed.map((c, i) => ({
   id: `cocktail-${i + 1}`,
@@ -545,6 +547,29 @@ const server = http.createServer((req, res) => {
   if (handleInviteMocks(req, res, url, match?.[1])) return;
   if (handleCollectionMocks(req, res, url, match?.[1])) return;
   if (handlePours(req, res, url)) return;
+  // member_directory() (migration 0021): everyone, with how they relate to
+  // the viewer. The seeded four count as members; anyone who joined by
+  // invite counts once they've signed in.
+  if (req.method === "POST" && url.pathname === "/rest/v1/rpc/member_directory") {
+    const email = bearerEmail(req);
+    const me = tasters.find((t) => t.id === (email ? accounts.get(email) : null));
+    if (!me) return sendJson(res, 200, []);
+    const visible = visibleTasterIds(req);
+    const signedIn = (id) => [...accounts].some(([e, tid]) => tid === id && users.get(e)?.lastSignInAt);
+    const rows = tasters
+      .filter((t) => SEEDED_TASTERS.has(t.id) || t.id === me.id || signedIn(t.id))
+      .map((t) => ({
+        id: t.id,
+        initials: t.initials,
+        display_name: t.display_name,
+        household_id: t.household_id,
+        household_name: HOUSEHOLD_NAMES[t.household_id] ?? t.display_name,
+        is_admin: t.is_admin === true,
+        joined_at: "2026-11-24T12:00:00Z",
+        relation: t.id === me.id ? "me" : t.household_id === me.household_id ? "household" : visible.has(t.id) ? "friend" : "member",
+      }));
+    return sendJson(res, 200, rows);
+  }
   if (req.method === "POST" && url.pathname === "/rest/v1/rpc/current_taster_id") {
     const email = bearerEmail(req);
     sendJson(res, 200, email ? (accounts.get(email) ?? null) : null);

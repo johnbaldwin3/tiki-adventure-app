@@ -40,6 +40,7 @@ const signedOutPages = [
   "/forgot-password",
   "/reset-password",
   "/settings",
+  "/members",
   "/welcome",
   "/this-does-not-exist",
   "/cocktails/not-a-real-drink",

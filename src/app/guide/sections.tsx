@@ -166,6 +166,17 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     link: { href: "/stats", label: "See the stats" },
   },
   {
+    id: "family",
+    icon: "🌺",
+    title: "The family",
+    summary: "Everyone who's joined, grouped by bar.",
+    tips: [
+      <>Find it at {b("The family")} on the home page. Your own bar and your friends are marked.</>,
+      <>It shows names only. Ratings stay private to your bar and your friends.</>,
+    ],
+    link: { href: "/members", label: "See the family" },
+  },
+  {
     id: "settings",
     icon: "⚙️",
     title: "Settings",

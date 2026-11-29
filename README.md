@@ -406,6 +406,7 @@ review pass:
 30. ✅ How it works — a quick guide to every feature (`/guide`), Help link in the top bar, and a hideable "New here?" card on the home page
 31. ✅ Invite approvals — members' invite links wait for an admin's OK (Approve / Decline in Settings, a count badge on Settings for admins, an email to the admins and to the inviter once approved, via Resend); admins' own links work straight away (migration 0020)
 32. ✅ Order this drink — a button on every recipe that sends another member a link to it (share sheet on phones, Text, Email, Copy link); the link is members-only, so whoever opens it signs in and lands right on the recipe
+33. ✅ The family — every member can see everyone in the app, grouped by bar, with their own bar and friends marked (`/members`, linked from home); names only, ratings stay private (migration 0021)
 
 ## Future ideas (not yet scheduled)
 
