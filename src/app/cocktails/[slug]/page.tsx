@@ -29,6 +29,8 @@ import { getIngredient, resolveLine } from "@/lib/ingredients";
 import { RumBadge } from "@/components/rum-badge";
 import { findBottle, styleCategory } from "@/lib/rum-numbers";
 import { SLUG_PATTERN } from "@/lib/slug";
+import { OrderDrink } from "@/components/order-drink";
+import { appLinkOrigin } from "@/lib/site-origin";
 import { averageRating, rankCocktails } from "@/lib/tasting";
 
 // Always-fresh reads, same reasoning as the home page (src/app/page.tsx):
@@ -377,6 +379,7 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
           >
             Our tasting notes ↓
           </a>
+          <OrderDrink name={cocktail.name} url={`${await appLinkOrigin()}/cocktails/${cocktail.slug}`} />
         </div>
       </header>
 
