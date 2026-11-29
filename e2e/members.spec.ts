@@ -11,8 +11,8 @@ test("home links to the family page, which lists every member by bar", async ({ 
   await expect(page.getByRole("heading", { level: 1, name: "The family" })).toBeVisible();
 
   const bars = page.getByRole("list", { name: "Members by bar" }).locator(":scope > li");
-  // My bar first, then my friend's, then everyone else.
-  await expect(bars).toHaveCount(3);
+  // My bar first, then my friend's, then everyone else. (Other specs can
+  // add members, e.g. someone joining by invite, so don't pin the count.)
   await expect(bars.nth(0)).toHaveAccessibleName("John & Genny");
   await expect(bars.nth(0)).toContainText("Your bar");
   await expect(bars.nth(0)).toContainText("John");
@@ -21,7 +21,7 @@ test("home links to the family page, which lists every member by bar", async ({ 
   await expect(bars.nth(0)).toContainText("Admin");
   await expect(bars.nth(1)).toHaveAccessibleName("Fran");
   await expect(bars.nth(1)).toContainText("Friend");
-  await expect(bars.nth(2)).toHaveAccessibleName("Sam");
+  await expect(bars.filter({ has: page.getByText("Sam", { exact: true }) })).toHaveCount(1);
   // Names only: no ratings or emails here.
   await expect(page.getByText("Sam's secret")).toHaveCount(0);
   await expect(page.getByText(/@e2e\.test/)).toHaveCount(0);
