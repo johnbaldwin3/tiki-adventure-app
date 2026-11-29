@@ -99,3 +99,23 @@ export function parseLevel(raw: unknown): number | null {
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 && n <= 1 ? n : null;
 }
+
+/** A tracked bottle's level as a whole percent (for the edit form), or "" when not tracked. */
+export function percentLeft(level: BottleLevel): string {
+  const f = fractionLeft(level);
+  return f === null ? "" : String(Math.round(f * 100));
+}
+
+/**
+ * Validates a typed "how much is left" percent (0-100, "%" allowed).
+ * Returns the fraction (0-1), "untracked" for a blank field, or null when
+ * it isn't a sane number.
+ */
+export function parsePercentLeft(raw: unknown): number | "untracked" | null {
+  if (raw === null || raw === undefined) return "untracked";
+  const s = String(raw).trim().replace(/\s*%$/, "");
+  if (s === "") return "untracked";
+  if (!/^\d{1,3}(\.\d+)?$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 0 && n <= 100 ? n / 100 : null;
+}

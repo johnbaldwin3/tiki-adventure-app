@@ -1,0 +1,202 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
+import { FocusMessage } from "@/components/focus-message";
+import { LevelMeter } from "@/components/level-meter";
+import { PageShell } from "@/components/page-shell";
+import { getSignedInUser } from "@/lib/auth/current-taster";
+import { BOTTLE_MAX_LENGTH } from "@/lib/cabinet";
+import { fetchBar } from "@/lib/cabinet-data";
+import { getIngredient, ingredientsByFamily } from "@/lib/ingredients";
+import { DEFAULT_SIZE, describeLeft, isLow, percentLeft, SIZE_CHOICES } from "@/lib/inventory";
+import { removeBottle, saveBottle } from "../../inventory-actions";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: PageProps<"/cabinet/bottle/[id]">): Promise<Metadata> {
+  const { id } = await params;
+  return { title: `Edit ${getIngredient(id)?.name ?? "bottle"}`, robots: { index: false } };
+}
+
+const card = "rounded-2xl bg-card p-4 shadow-sm";
+const field = "mt-1 w-full rounded-xl border border-teal bg-card px-3 py-2 text-base text-ink";
+const sizeLabel = (s: number) => (s >= 1000 ? `${s / 1000} L` : `${s} ml`);
+
+/** Edit one bottle on our shelf: what it is, which bottle, size, how much is left, or take it off. */
+export default async function BottlePage({ params, searchParams }: PageProps<"/cabinet/bottle/[id]">) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const ingredient = getIngredient(id);
+  if (!ingredient) notFound();
+  const self = `/cabinet/bottle/${encodeURIComponent(id)}`;
+  const user = await getSignedInUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent(self)}`);
+  if (!user.taster && !user.lookupFailed) redirect("/cabinet");
+
+  const shell = { back: { href: "/cabinet#shelf-heading", label: "Our bar" }, eyebrow: "Our home bar", title: ingredient.name, icon: "🍾" };
+  let bar: Awaited<ReturnType<typeof fetchBar>> = null;
+  if (user.taster) {
+    try {
+      bar = await fetchBar();
+    } catch (err) {
+      unstable_rethrow(err);
+      console.error("bottle: failed to load", err);
+    }
+  }
+  if (!bar) {
+    return (
+      <PageShell {...shell}>
+        <p role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          Couldn&apos;t load our bar right now. Please try refreshing the page.
+        </p>
+      </PageShell>
+    );
+  }
+  if (!bar.cabinet.has(id)) {
+    return (
+      <PageShell {...shell}>
+        <p className={`${card} text-sm text-ink-soft`}>
+          {ingredient.name} isn&apos;t on our shelf.{" "}
+          <Link href="/cabinet/scan?type=1" className="font-semibold text-teal underline underline-offset-2">
+            Add a bottle
+          </Link>{" "}
+          or go back to{" "}
+          <Link href="/cabinet" className="font-semibold text-teal underline underline-offset-2">
+            our bar
+          </Link>
+          .
+        </p>
+      </PageShell>
+    );
+  }
+
+  const bottle = bar.cabinet.get(id) ?? "";
+  const level = bar.inventory.get(id) ?? { sizeMl: null, remainingMl: null };
+  const left = describeLeft(level);
+  const sizes = [...new Set([...SIZE_CHOICES, ...(level.sizeMl ? [level.sizeMl] : [])])].sort((a, b) => a - b);
+  const takenStyle = sp.bottle === "taken" && typeof sp.style === "string" ? getIngredient(sp.style) : null;
+  // Staples are assumed on hand, so they aren't offered as styles.
+  const groups = ingredientsByFamily().map((g) => ({ family: g.family, items: g.items.filter((i) => !i.staple) })).filter((g) => g.items.length > 0);
+
+  return (
+    <PageShell {...shell} intro="Change anything about this bottle, then save. Leave “how much is left” blank to stop tracking it.">
+      {sp.bottle === "error" && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          Couldn&apos;t save that. Please try again.
+        </FocusMessage>
+      )}
+      {sp.bottle === "percent" && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          “How much is left” needs a number from 0 to 100 (or leave it blank).
+        </FocusMessage>
+      )}
+      {takenStyle && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          {takenStyle.name} is already on our shelf, and we track one bottle per style.{" "}
+          <Link href={`/cabinet/bottle/${encodeURIComponent(takenStyle.id)}`} className="font-semibold underline underline-offset-2">
+            Edit that one
+          </Link>{" "}
+          or remove it first.
+        </FocusMessage>
+      )}
+
+      <p className={`${card} flex items-center gap-2 text-sm text-ink-soft`}>
+        <LevelMeter level={level} />
+        {left ?? "Level not tracked"}
+        {isLow(level) && <span className="font-semibold text-coral-deep"> · running low</span>}
+      </p>
+
+      <form action={saveBottle} className={`${card} flex flex-col gap-4`}>
+        <input type="hidden" name="id" value={id} />
+        <div>
+          <label htmlFor="style" className="text-xs font-semibold text-ink-soft">
+            What it is
+          </label>
+          <select id="style" name="style" defaultValue={id} className={field}>
+            {groups.map((g) => (
+              <optgroup key={g.family} label={g.family}>
+                {g.items.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name}
+                    {i.id !== id && bar!.cabinet.has(i.id) ? " (on the shelf)" : ""}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="bottle" className="text-xs font-semibold text-ink-soft">
+            Which bottle <span className="font-normal">(brand and name, optional)</span>
+          </label>
+          <input
+            id="bottle"
+            name="bottle"
+            type="text"
+            maxLength={BOTTLE_MAX_LENGTH}
+            autoComplete="off"
+            defaultValue={bottle}
+            list={ingredient.brands.length > 0 ? "bottle-brands" : undefined}
+            className={field}
+          />
+          {ingredient.brands.length > 0 && (
+            <datalist id="bottle-brands">
+              {ingredient.brands.map((b) => (
+                <option key={b} value={b} />
+              ))}
+            </datalist>
+          )}
+        </div>
+        <div>
+          <label htmlFor="size" className="text-xs font-semibold text-ink-soft">
+            Bottle size
+          </label>
+          <select id="size" name="size" defaultValue={String(level.sizeMl ?? DEFAULT_SIZE)} className={field}>
+            {sizes.map((s) => (
+              <option key={s} value={s}>
+                {sizeLabel(s)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="percent" className="text-xs font-semibold text-ink-soft">
+            How much is left, in % <span className="font-normal">(100 = full, blank = not tracked)</span>
+          </label>
+          <input
+            id="percent"
+            name="percent"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={100}
+            step="any"
+            defaultValue={percentLeft(level)}
+            className={field}
+          />
+          <p className="mt-1 text-xs text-ink-faint">
+            Not sure?{" "}
+            <Link href="/cabinet/scan" className="font-semibold text-teal underline underline-offset-2">
+              Snap a photo
+            </Link>{" "}
+            and we&apos;ll estimate it.
+          </p>
+        </div>
+        <button type="submit" className="rounded-full bg-teal-deep px-4 py-3 text-base font-bold text-white shadow-sm">
+          Save this bottle
+        </button>
+      </form>
+
+      <form action={removeBottle} className={`${card} flex flex-col gap-2`}>
+        <input type="hidden" name="id" value={id} />
+        <p className="text-sm text-ink-soft">Finished it, or gave it away? This takes it off our shelf.</p>
+        <button
+          type="submit"
+          className="w-fit rounded-full border border-coral/40 bg-card px-4 py-2.5 text-sm font-bold text-coral-deep"
+        >
+          Remove {ingredient.name} from our bar
+        </button>
+      </form>
+    </PageShell>
+  );
+}

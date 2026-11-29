@@ -98,6 +98,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>No photo? {b("Type in a bottle")} by name and the app guesses its style.</>,
       <>The page shows what you can make tonight, and {b("Buy next")}: single bottles that would unlock the most new drinks.</>,
       <>Want it to keep count? Set each bottle&apos;s size and how full it is, and it warns you when something is {b("running low")}.</>,
+      <>Tap {b("Edit")} next to any bottle to change what it is, its name, size or how much is left, or to remove it. {b("Clear our bar and start fresh")} empties the whole shelf.</>,
     ],
     link: { href: "/cabinet", label: "Open our bar" },
   },
