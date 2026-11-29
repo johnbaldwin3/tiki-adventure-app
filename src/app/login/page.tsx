@@ -36,7 +36,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       intro={withPassword ? "Sign in with your email and password." : "We'll email you a short code. No password needed."}
     >
       {isSharedDrinkPath(next) && (
-        <p role="status" className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
+        <p className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
           <span aria-hidden="true">🍹 </span>Someone sent you a drink. Sign in and we&apos;ll take you right to the recipe.
         </p>
       )}
