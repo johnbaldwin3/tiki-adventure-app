@@ -8,7 +8,8 @@ import { fetchCocktailBySlug } from "@/lib/cocktails-data";
 import { getIngredient } from "@/lib/ingredients";
 import type { DrinkVersions } from "@/lib/versions";
 import { fetchCocktailVersions } from "@/lib/versions-data";
-import { DEFAULT_SIZE, parseLevel, parseSize, pourLines } from "@/lib/inventory";
+import { DEFAULT_SIZE, parseLevel, parsePercentLeft, parseSize, pourLines } from "@/lib/inventory";
+import { normalizeBottle } from "@/lib/cabinet";
 import { withParam } from "@/lib/shopping";
 import { SLUG_PATTERN } from "@/lib/slug";
 import { MAX_SERVINGS } from "@/lib/amounts";
@@ -59,6 +60,111 @@ export async function setBottleLevel(formData: FormData): Promise<void> {
   }
   revalidatePath("/cabinet");
   redirect(back("saved"));
+}
+
+/**
+ * Saves one bottle from its edit page: what it is (its style), which
+ * bottle, its size, and how much is left (a typed percent; blank stops
+ * tracking). Changing the style moves the bottle to the new style's row;
+ * we track one bottle per style, so a style already on the shelf is
+ * refused rather than overwritten.
+ */
+export async function saveBottle(formData: FormData): Promise<void> {
+  const id = String(formData.get("id") ?? "");
+  if (!getIngredient(id)) redirect("/cabinet");
+  const page = `/cabinet/bottle/${encodeURIComponent(id)}`;
+  const taster = await requireTaster(page);
+  if (!taster) redirect(withParam(page, "bottle", "error"));
+
+  const styleRaw = String(formData.get("style") ?? id);
+  const style = getIngredient(styleRaw);
+  const size = parseSize(formData.get("size"));
+  const left = parsePercentLeft(formData.get("percent"));
+  if (!style || style.staple || size === null) redirect(withParam(page, "bottle", "error"));
+  if (left === null) redirect(withParam(page, "bottle", "percent"));
+
+  const fields = {
+    bottle: normalizeBottle(formData.get("bottle")),
+    size_ml: size,
+    remaining_ml: left === "untracked" ? null : Math.round(size * left * 10) / 10,
+    updated_by: taster.id,
+  };
+  const db = await createSupabaseServerClient();
+
+  if (style.id === id) {
+    const { data, error } = await db.from("cabinet_items").update(fields).eq("ingredient_id", id).select("ingredient_id");
+    if (error || !data || data.length === 0) {
+      console.error("saveBottle failed", error);
+      redirect(withParam(page, "bottle", "error"));
+    }
+  } else {
+    const { data: taken, error: readError } = await db.from("cabinet_items").select("ingredient_id").in("ingredient_id", [style.id, id]);
+    const rows = (taken ?? []) as { ingredient_id: string }[];
+    if (readError || !rows.some((r) => r.ingredient_id === id)) {
+      console.error("saveBottle: move read failed", readError);
+      redirect(withParam(page, "bottle", "error"));
+    }
+    if (rows.some((r) => r.ingredient_id === style.id)) redirect(withParam(withParam(page, "bottle", "taken"), "style", style.id));
+    // A rum's Smuggler's Cove number belonged to the old style, so it isn't carried over.
+    const { error: addError } = await db
+      .from("cabinet_items")
+      .upsert([{ ingredient_id: style.id, ...fields }], { onConflict: "household_id,ingredient_id", ignoreDuplicates: true });
+    if (addError) {
+      console.error("saveBottle: move insert failed", addError);
+      redirect(withParam(page, "bottle", "error"));
+    }
+    const { error: removeError } = await db.from("cabinet_items").delete().in("ingredient_id", [id]);
+    if (removeError) console.error("saveBottle: move cleanup failed", removeError);
+  }
+  revalidatePath("/cabinet");
+  revalidatePath("/shopping");
+  redirect(withParam(withParam("/cabinet", "bottle", "saved"), "id", style.id));
+}
+
+/** Takes one bottle off the shelf (from its edit page). */
+export async function removeBottle(formData: FormData): Promise<void> {
+  const id = String(formData.get("id") ?? "");
+  if (!getIngredient(id)) redirect("/cabinet");
+  const page = `/cabinet/bottle/${encodeURIComponent(id)}`;
+  const taster = await requireTaster(page);
+  if (!taster) redirect(withParam(page, "bottle", "error"));
+  const db = await createSupabaseServerClient();
+  const { error } = await db.from("cabinet_items").delete().in("ingredient_id", [id]);
+  if (error) {
+    console.error("removeBottle failed", error);
+    redirect(withParam(page, "bottle", "error"));
+  }
+  revalidatePath("/cabinet");
+  revalidatePath("/shopping");
+  redirect(withParam(withParam("/cabinet", "bottle", "removed"), "id", id));
+}
+
+/**
+ * Empties our household's bar to start fresh (after the confirm page).
+ * RLS limits both the read and the delete to the signed-in taster's
+ * household, so this can never touch anyone else's bar. The shopping list
+ * and the "we made this" history are kept.
+ */
+export async function clearBar(formData: FormData): Promise<void> {
+  const taster = await requireTaster("/cabinet/clear");
+  if (!taster || formData.get("confirm") !== "yes") redirect(withParam("/cabinet/clear", "clear", "error"));
+  const db = await createSupabaseServerClient();
+  const { data, error: readError } = await db.from("cabinet_items").select("ingredient_id");
+  if (readError) {
+    console.error("clearBar: read failed", readError);
+    redirect(withParam("/cabinet/clear", "clear", "error"));
+  }
+  const ids = ((data ?? []) as { ingredient_id: string }[]).map((r) => r.ingredient_id);
+  if (ids.length > 0) {
+    const { error } = await db.from("cabinet_items").delete().in("ingredient_id", ids);
+    if (error) {
+      console.error("clearBar: delete failed", error);
+      redirect(withParam("/cabinet/clear", "clear", "error"));
+    }
+  }
+  revalidatePath("/cabinet");
+  revalidatePath("/shopping");
+  redirect("/cabinet?cleared=1");
 }
 
 export async function madeThis(formData: FormData): Promise<void> {

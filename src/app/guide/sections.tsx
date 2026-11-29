@@ -98,6 +98,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>No photo? {b("Type in a bottle")} by name and the app guesses its style.</>,
       <>The page shows what you can make tonight, and {b("Buy next")}: single bottles that would unlock the most new drinks.</>,
       <>Want it to keep count? Set each bottle&apos;s size and how full it is, and it warns you when something is {b("running low")}.</>,
+      <>Tap {b("Edit")} next to any bottle to change what it is, its name, size or how much is left, or to remove it. {b("Clear our bar and start fresh")} empties the whole shelf.</>,
     ],
     link: { href: "/cabinet", label: "Open our bar" },
   },
@@ -164,6 +165,17 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     summary: "How far through the list you are, favorites, and where tastes differ.",
     tips: [<>Find it at {b("See all our stats")} on the home page.</>],
     link: { href: "/stats", label: "See the stats" },
+  },
+  {
+    id: "family",
+    icon: "🌺",
+    title: "The family",
+    summary: "Everyone who's joined, grouped by bar.",
+    tips: [
+      <>Find it at {b("The family")} on the home page. Your own bar and your friends are marked.</>,
+      <>It shows names only. Ratings stay private to your bar and your friends.</>,
+    ],
+    link: { href: "/members", label: "See the family" },
   },
   {
     id: "settings",
