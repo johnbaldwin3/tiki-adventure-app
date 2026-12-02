@@ -20,6 +20,42 @@ export function parseListFilter(value: string | string[] | undefined): ListFilte
   return v === "tasted" || v === "untasted" ? v : "all";
 }
 
+export type ListSort = "ranked" | "az";
+
+/** Reads ?sort=: "az" for A–Z by name; anything else keeps the usual ranked order. */
+export function parseListSort(value: string | string[] | undefined): ListSort {
+  const v = Array.isArray(value) ? value[0] : value;
+  return v === "az" ? "az" : "ranked";
+}
+
+/** A–Z by name (accents and case ignored), for ?sort=az. */
+export function sortAlphabetically<T extends { name: string }>(records: T[]): T[] {
+  return records.slice().sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+}
+
+/** The letter a drink files under in the A–Z list ("#" for names not starting with a letter). */
+export function indexLetter(name: string): string {
+  const first = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .charAt(0)
+    .toUpperCase();
+  return /[A-Z]/.test(first) ? first : "#";
+}
+
+/** Splits an A–Z sorted list into letter sections, in order. */
+export function groupByLetter<T extends { name: string }>(records: T[]): { letter: string; items: T[] }[] {
+  const groups: { letter: string; items: T[] }[] = [];
+  for (const r of records) {
+    const letter = indexLetter(r.name);
+    const last = groups[groups.length - 1];
+    if (last && last.letter === letter) last.items.push(r);
+    else groups.push({ letter, items: [r] });
+  }
+  return groups;
+}
+
 export type ListedCocktail = CocktailRecord & Pick<RankedTastingRecord, "avgRating" | "rank">;
 
 /**
@@ -105,6 +141,7 @@ export function listHref({
   c = null,
   style = [],
   not = [],
+  sort = "ranked",
 }: {
   show?: ListFilter;
   ing?: string[];
@@ -116,6 +153,8 @@ export function listHref({
   style?: string[];
   /** Ingredient ids the drinks must not use. */
   not?: string[];
+  /** List order ("az" adds ?sort=az). */
+  sort?: ListSort;
 }): string {
   const params = new URLSearchParams();
   if (c) params.set("c", c);
@@ -125,6 +164,7 @@ export function listHref({
   if (ing.length > 1 && match === "any") params.set("match", "any");
   if (not.length > 0) params.set("not", not.join(","));
   if (style.length > 0) params.set("style", style.join(","));
+  if (sort === "az") params.set("sort", "az");
   const qs = params.toString().replace(/%2C/g, ",");
   return qs ? `/?${qs}` : "/";
 }

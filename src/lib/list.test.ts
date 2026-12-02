@@ -11,6 +11,10 @@ import {
   parseIngredientFilter,
   parseIngredientMatch,
   parseListFilter,
+  parseListSort,
+  sortAlphabetically,
+  groupByLetter,
+  indexLetter,
   type ListedCocktail,
 } from "./list";
 
@@ -168,5 +172,32 @@ describe("search", () => {
 
   it("keeps the search in list links", () => {
     expect(listHref({ q: "mai tai", show: "untasted" })).toBe("/?q=mai+tai&show=untasted");
+  });
+});
+
+describe("A–Z sort", () => {
+  it("reads ?sort=", () => {
+    expect(parseListSort("az")).toBe("az");
+    expect(parseListSort(undefined)).toBe("ranked");
+    expect(parseListSort("zz")).toBe("ranked");
+    expect(parseListSort(["az", "ranked"])).toBe("az");
+  });
+
+  it("keeps the sort in list links", () => {
+    expect(listHref({ sort: "az" })).toBe("/?sort=az");
+    expect(listHref({ show: "tasted", sort: "ranked" })).toBe("/?show=tasted");
+    expect(listHref({ q: "rum", style: ["sour"], sort: "az" })).toBe("/?q=rum&style=sour&sort=az");
+  });
+
+  it("sorts by name ignoring case and accents, and groups by letter", () => {
+    const sorted = sortAlphabetically([{ name: "zombie" }, { name: "Ángel's Share" }, { name: "Mai Tai" }, { name: "18th Century" }, { name: "apple Toddy" }]);
+    expect(sorted.map((d) => d.name)).toEqual(["18th Century", "Ángel's Share", "apple Toddy", "Mai Tai", "zombie"]);
+    expect(groupByLetter(sorted).map((g) => [g.letter, g.items.length])).toEqual([
+      ["#", 1],
+      ["A", 2],
+      ["M", 1],
+      ["Z", 1],
+    ]);
+    expect(indexLetter("Élan")).toBe("E");
   });
 });

@@ -14,10 +14,11 @@ import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
 import { APP_NAME, collectionCounts, inCollection, parseCollection, TIKI_SLUG, type Collection } from "@/lib/collections";
 import { fetchCollections } from "@/lib/collections-data";
-import { getIngredient, lineIds, resolveLine } from "@/lib/ingredients";
+import { getIngredient, lineIds, resolveLine, shortIngredientNames } from "@/lib/ingredients";
 import { getSpiritGroup, hasIngredientOrGroup, SPIRIT_GROUPS } from "@/lib/spirit-groups";
 import {
   filterCocktails,
+  groupByLetter,
   LIST_FILTERS,
   listHref,
   matchesExclusions,
@@ -28,7 +29,10 @@ import {
   parseIngredientFilter,
   parseIngredientMatch,
   parseListFilter,
+  parseListSort,
+  sortAlphabetically,
   type ListFilter,
+  type ListSort,
 } from "@/lib/list";
 import { suggestNext } from "@/lib/suggest";
 import { rankCocktails, summarizeProgress, toRate } from "@/lib/tasting";
@@ -47,6 +51,11 @@ import { getPeople } from "@/lib/people-data";
 // someone saved a new one. Revisit if traffic or DB load ever makes that
 // trade-off worth reconsidering.
 export const dynamic = "force-dynamic";
+
+const SORTS: { value: ListSort; label: string }[] = [
+  { value: "ranked", label: "Ranked" },
+  { value: "az", label: "A–Z" },
+];
 
 export default async function Page({ searchParams }: PageProps<"/">) {
   // Signed out: a landing page, no recipes or ratings (members only). The
@@ -72,6 +81,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
   );
   const q = parseSearch(sp.q);
   const style = parseStyleFilter(sp.style);
+  const sort = parseListSort(sp.sort);
   const collections: Collection[] = await fetchCollections()
     .then((r) => r.collections)
     .catch((err) => {
@@ -87,8 +97,9 @@ export default async function Page({ searchParams }: PageProps<"/">) {
   const badCollection = sp.c !== undefined && sp.c !== cSlug && collections.length > 0;
   const badStyle = sp.style !== undefined && (Array.isArray(sp.style) || style.length === 0 || sp.style !== style.join(","));
   const badWithout = sp.not !== undefined && (Array.isArray(sp.not) || sp.not !== withoutIds.join(","));
-  if (sp.add !== undefined || sp.drop !== undefined || badWithout || (sp.q !== undefined && sp.q !== q) || badCollection || badStyle) {
-    redirect(listHref({ c: cSlug, show: filter, ing: ingredientIds, match, not: withoutIds, q, style }));
+  const badSort = sp.sort !== undefined && sp.sort !== "az";
+  if (sp.add !== undefined || sp.drop !== undefined || badWithout || (sp.q !== undefined && sp.q !== q) || badCollection || badStyle || badSort) {
+    redirect(listHref({ c: cSlug, show: filter, ing: ingredientIds, match, not: withoutIds, q, style, sort }));
   }
   // Only for signed-in tasters (RLS); null otherwise. Started now, used below.
   const cabinetPromise = fetchCabinet().catch((err) => {
@@ -159,7 +170,9 @@ export default async function Page({ searchParams }: PageProps<"/">) {
   );
   // Style tags: counts are within the other filters, so each chip says what adding it would leave.
   const ingredientMatched = beforeStyle.filter((c) => matchesStyles(c.styles, style));
-  const visible = filterCocktails(ingredientMatched, filter);
+  // ?sort=az: same drinks, A–Z by name instead of the ranked order.
+  const filtered = filterCocktails(ingredientMatched, filter);
+  const visible = sort === "az" ? sortAlphabetically(filtered) : filtered;
   const styleCounts: Record<string, number> = {};
   for (const c of visible) for (const t of c.styles ?? []) styleCounts[t] = (styleCounts[t] ?? 0) + 1;
   const matchedTried = ingredientMatched.filter((c) => c.tried).length;
@@ -225,6 +238,87 @@ export default async function Page({ searchParams }: PageProps<"/">) {
   // "JB & GM's home bar".
   const owners = people.household.map((p) => p.initials).join(" & ");
 
+  const letters = sort === "az" ? groupByLetter(visible) : [];
+  // One drink on the list. Its second line is the recipe at a glance: how
+  // many ingredients (spelled out as words, so it never reads as a score
+  // like the rating pill on the right) and what they are.
+  const row = (c: (typeof visible)[number]) => {
+    // The number in the circle follows the current ordering: our
+    // rank on the Tasted view (sorted by rating), Difford's rank
+    // everywhere else (sorted by Difford's list).
+    const showOurRank = filter === "tasted";
+    const names = shortIngredientNames(c.ingredientTexts, c.ingredientIds);
+    const circle = showOurRank ? (c.rank ?? "–") : (c.diffordsRank ?? (c.source === "iba" ? "◆" : "★"));
+    const circleLabel = showOurRank
+      ? c.rank
+        ? `Our rank ${c.rank}`
+        : "Not yet rated"
+      : c.diffordsRank !== null
+        ? `Difford's rank ${c.diffordsRank}`
+        : c.source === "iba"
+          ? "IBA official cocktail"
+          : "Our recipe";
+    return (
+      <li key={c.slug}>
+        <Link
+          href={`/cocktails/${c.slug}`}
+          // Card pages are force-dynamic and query Supabase (incl. in
+          // generateMetadata), so prefetching every visible row would
+          // fire ~3 queries per row. loading.tsx gives instant
+          // feedback on tap instead.
+          prefetch={false}
+          className="flex items-center gap-3 rounded-xl bg-card p-3 shadow-sm transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
+        >
+          <span
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+              showOurRank
+                ? "bg-coral-deep text-white"
+                : "border border-teal/30 bg-sand text-teal-deep"
+            }`}
+          >
+            <span aria-hidden="true">{circle}</span>
+            <span className="sr-only">{circleLabel}</span>
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-sm font-semibold text-ink">
+              {c.name}
+              {c.isGuess && (
+                <span className="ml-1.5 inline-block rounded-full bg-sand-deep px-1.5 py-px align-middle text-[0.65rem] font-bold uppercase tracking-wide text-ink">
+                  Best guess
+                </span>
+              )}
+            </span>
+            {names.length > 0 ? (
+              <span className="line-clamp-2 text-xs text-ink-faint">
+                <span className="font-semibold text-ink-soft">
+                  {names.length} {names.length === 1 ? "ingredient" : "ingredients"}
+                </span>
+                <span aria-hidden="true"> · </span>
+                <span className="sr-only">: </span>
+                {names.join(", ")}
+              </span>
+            ) : (
+              <span className="truncate text-xs text-ink-faint">{c.primarySpirits.join(", ")}</span>
+            )}
+          </span>
+          {c.avgRating !== null ? (
+            <span className="rounded-full bg-teal-deep px-2.5 py-1 text-xs font-bold text-white">
+              <span className="sr-only">Average rating </span>
+              {c.avgRating}
+            </span>
+          ) : c.tried ? (
+            <span className="rounded-full border border-teal/30 px-2.5 py-1 text-xs font-semibold text-teal-deep">
+              Tried
+            </span>
+          ) : null}
+          <span aria-hidden="true" className="text-lg leading-none text-ink-faint">
+            ›
+          </span>
+        </Link>
+      </li>
+    );
+  };
+
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-5 px-4 pb-8 pt-6 sm:max-w-lg">
       {isTiki ? (
@@ -266,7 +360,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
             return (
               <Link
                 key={col?.slug ?? "all"}
-                href={listHref({ c: col?.slug ?? null, show: filter, ing: ingredientIds, match, not: withoutIds, q, style })}
+                href={listHref({ c: col?.slug ?? null, show: filter, ing: ingredientIds, match, not: withoutIds, q, style, sort })}
                 scroll={false}
                 aria-current={active ? "page" : undefined}
                 className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold shadow-sm ${
@@ -487,6 +581,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           {match === "any" && <input type="hidden" name="match" value="any" />}
           {withoutIds.length > 0 && <input type="hidden" name="not" value={withoutIds.join(",")} />}
           {style.length > 0 && <input type="hidden" name="style" value={style.join(",")} />}
+          {sort === "az" && <input type="hidden" name="sort" value="az" />}
           <button
             type="submit"
             className="shrink-0 rounded-full bg-teal-deep px-4 py-2.5 text-sm font-bold text-white shadow-sm"
@@ -505,7 +600,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           </p>
           {q !== "" && (
             <Link
-              href={listHref({ c: cSlug, show: filter, ing: ingredientIds, match, not: withoutIds, style })}
+              href={listHref({ c: cSlug, show: filter, ing: ingredientIds, match, not: withoutIds, style, sort })}
               scroll={false}
               className="font-semibold text-teal underline-offset-2 hover:underline"
             >
@@ -520,7 +615,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
             return (
               <Link
                 key={f.value}
-                href={listHref({ c: cSlug, show: f.value, ing: ingredientIds, match, not: withoutIds, q, style })}
+                href={listHref({ c: cSlug, show: f.value, ing: ingredientIds, match, not: withoutIds, q, style, sort })}
                 scroll={false}
                 aria-current={active ? "page" : undefined}
                 className={`flex-1 rounded-full px-3 py-2 text-center text-sm font-semibold shadow-sm transition-colors ${
@@ -535,7 +630,27 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           })}
         </nav>
 
-        <StyleFilter c={cSlug} q={q} show={filter} ing={ingredientIds} match={match} not={withoutIds} selected={style} counts={styleCounts} />
+        <nav aria-label="Sort drinks" className="-mt-1 flex items-center justify-end gap-1 text-xs">
+          <span className="mr-1 text-ink-soft">Sort:</span>
+          {SORTS.map((o) => {
+            const active = o.value === sort;
+            return (
+              <Link
+                key={o.value}
+                href={listHref({ c: cSlug, show: filter, ing: ingredientIds, match, not: withoutIds, q, style, sort: o.value })}
+                scroll={false}
+                aria-current={active ? "page" : undefined}
+                className={`rounded-full px-2.5 py-1 font-semibold ${
+                  active ? "bg-ink text-white" : "text-teal-deep underline-offset-2 hover:underline"
+                }`}
+              >
+                {o.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <StyleFilter c={cSlug} q={q} show={filter} sort={sort} ing={ingredientIds} match={match} not={withoutIds} selected={style} counts={styleCounts} />
 
         <IngredientFilter
           q={q}
@@ -543,6 +658,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           style={style}
           showCount={false}
           show={filter}
+          sort={sort}
           selected={ingredientIds}
           match={match}
           without={withoutIds}
@@ -550,7 +666,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           resultCount={visible.length}
         />
 
-        {filter === "tasted" && (
+        {filter === "tasted" && sort === "ranked" && (
           <p className="text-xs text-ink-faint">
             Ranked by your household&apos;s average rating.
           </p>
@@ -582,74 +698,40 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           </p>
         )}
 
-        <ul aria-label="Cocktails" className="flex flex-col gap-2">
-          {visible.map((c) => {
-            // The number in the circle follows the current ordering: our
-            // rank on the Tasted view (sorted by rating), Difford's rank
-            // everywhere else (sorted by Difford's list).
-            const showOurRank = filter === "tasted";
-            const circle = showOurRank ? (c.rank ?? "–") : (c.diffordsRank ?? (c.source === "iba" ? "◆" : "★"));
-            const circleLabel = showOurRank
-              ? c.rank
-                ? `Our rank ${c.rank}`
-                : "Not yet rated"
-              : c.diffordsRank !== null
-                ? `Difford's rank ${c.diffordsRank}`
-                : c.source === "iba"
-                  ? "IBA official cocktail"
-                  : "Our recipe";
-            return (
-              <li key={c.slug}>
-                <Link
-                  href={`/cocktails/${c.slug}`}
-                  // Card pages are force-dynamic and query Supabase (incl. in
-                  // generateMetadata), so prefetching every visible row would
-                  // fire ~3 queries per row. loading.tsx gives instant
-                  // feedback on tap instead.
-                  prefetch={false}
-                  className="flex items-center gap-3 rounded-xl bg-card p-3 shadow-sm transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
-                >
-                  <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                      showOurRank
-                        ? "bg-coral-deep text-white"
-                        : "border border-teal/30 bg-sand text-teal-deep"
-                    }`}
+        {sort === "az" ? (
+          <>
+            {letters.length > 1 && (
+              <nav aria-label="Jump to letter" className="flex flex-wrap gap-1">
+                {letters.map((g) => (
+                  <a
+                    key={g.letter}
+                    href={`#letter-${g.letter === "#" ? "num" : g.letter}`}
+                    className="flex h-7 min-w-7 items-center justify-center rounded-md border border-teal/20 bg-card px-1 text-xs font-bold text-teal-deep hover:bg-sand-deep"
                   >
-                    <span aria-hidden="true">{circle}</span>
-                    <span className="sr-only">{circleLabel}</span>
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-sm font-semibold text-ink">
-                      {c.name}
-                      {c.isGuess && (
-                        <span className="ml-1.5 inline-block rounded-full bg-sand-deep px-1.5 py-px align-middle text-[0.65rem] font-bold uppercase tracking-wide text-ink">
-                          Best guess
-                        </span>
-                      )}
-                    </span>
-                    <span className="truncate text-xs text-ink-faint">
-                      {c.primarySpirits.join(", ")}
-                    </span>
-                  </span>
-                  {c.avgRating !== null ? (
-                    <span className="rounded-full bg-teal-deep px-2.5 py-1 text-xs font-bold text-white">
-                      <span className="sr-only">Average rating </span>
-                      {c.avgRating}
-                    </span>
-                  ) : c.tried ? (
-                    <span className="rounded-full border border-teal/30 px-2.5 py-1 text-xs font-semibold text-teal-deep">
-                      Tried
-                    </span>
-                  ) : null}
-                  <span aria-hidden="true" className="text-lg leading-none text-ink-faint">
-                    ›
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                    {g.letter}
+                  </a>
+                ))}
+              </nav>
+            )}
+            {letters.map((g) => (
+              <section
+                key={g.letter}
+                id={`letter-${g.letter === "#" ? "num" : g.letter}`}
+                aria-label={g.letter === "#" ? "Numbers and symbols" : `Letter ${g.letter}`}
+                className="flex scroll-mt-4 flex-col gap-2"
+              >
+                <h3 aria-hidden="true" className="px-1 text-xs font-bold text-ink-soft">
+                  {g.letter}
+                </h3>
+                <ul className="flex flex-col gap-2">{g.items.map(row)}</ul>
+              </section>
+            ))}
+          </>
+        ) : (
+          <ul aria-label="Cocktails" className="flex flex-col gap-2">
+            {visible.map(row)}
+          </ul>
+        )}
       </section>
         </>
       )}

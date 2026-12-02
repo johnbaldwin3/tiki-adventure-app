@@ -41,6 +41,21 @@ export function lineIds(texts: string[], ids?: (string | null | undefined)[]): (
   return texts.map((t, i) => resolveLine(t, ids?.[i])?.ingredient.id ?? null);
 }
 
+/**
+ * Short names for a drink's ingredient lines, in pour order, for the list
+ * row ("Navy rum, Lime juice, Falernum"). Uses the catalog name when the
+ * line resolves, else the recipe's own wording; notes in brackets
+ * ("(freshly squeezed)", "(optional)") are dropped to keep it short.
+ */
+export function shortIngredientNames(texts: string[], ids?: (string | null | undefined)[]): string[] {
+  return texts
+    .map((t, i) => {
+      const name = resolveLine(t, ids?.[i])?.ingredient.name ?? t;
+      return name.replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+    })
+    .filter((n) => n !== "");
+}
+
 /** Catalog grouped by family, in FAMILIES order, each family sorted by name. */
 export function ingredientsByFamily(list: Ingredient[] = INGREDIENTS): { family: Family; items: Ingredient[] }[] {
   return FAMILIES.map((family) => ({

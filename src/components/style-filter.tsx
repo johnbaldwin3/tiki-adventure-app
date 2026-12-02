@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { listHref, type IngredientMatch, type ListFilter } from "@/lib/list";
+import { listHref, type IngredientMatch, type ListFilter, type ListSort } from "@/lib/list";
 import { STYLE_GROUPS, STYLE_TAGS } from "@/lib/styles";
 
 /**
@@ -15,6 +15,7 @@ export function StyleFilter({
   ing,
   match,
   not = [],
+  sort = "ranked",
   selected,
   counts,
 }: {
@@ -24,10 +25,11 @@ export function StyleFilter({
   ing: string[];
   match: IngredientMatch;
   not?: string[];
+  sort?: ListSort;
   selected: string[];
   counts: Record<string, number>;
 }) {
-  const href = (style: string[]) => listHref({ c, q, show, ing, match, not, style });
+  const href = (style: string[]) => listHref({ c, q, show, ing, match, not, style, sort });
   return (
     <details open={selected.length > 0 || undefined} className="rounded-2xl bg-card p-3 shadow-sm">
       <summary className="cursor-pointer text-sm font-semibold text-teal-deep">
