@@ -2,7 +2,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { FilterFocus } from "./filter-focus";
 import { getIngredient, ingredientsByFamily } from "@/lib/ingredients";
-import { listHref, type IngredientMatch, type ListFilter } from "@/lib/list";
+import { listHref, type IngredientMatch, type ListFilter, type ListSort } from "@/lib/list";
 import { getSpiritGroup, SPIRIT_GROUPS } from "@/lib/spirit-groups";
 
 interface Props {
@@ -15,6 +15,8 @@ interface Props {
   /** Show the results count here (off when the page shows one combined count). */
   showCount?: boolean;
   show: ListFilter;
+  /** List order (?sort=), kept across ingredient changes. */
+  sort?: ListSort;
   selected: string[];
   match: IngredientMatch;
   /** Ingredients drinks must not use (?not=), e.g. "we're out of lime". */
@@ -38,6 +40,7 @@ export function IngredientFilter({
   style = [],
   showCount = true,
   show,
+  sort = "ranked",
   selected,
   match,
   without,
@@ -79,7 +82,7 @@ export function IngredientFilter({
       ))}
     </>
   );
-  const keep = { c, style, show, q };
+  const keep = { c, style, show, q, sort };
 
   return (
     <details
@@ -140,6 +143,7 @@ export function IngredientFilter({
           {match === "any" && <input type="hidden" name="match" value="any" />}
           {without.length > 0 && <input type="hidden" name="not" value={without.join(",")} />}
           {style.length > 0 && <input type="hidden" name="style" value={style.join(",")} />}
+          {sort === "az" && <input type="hidden" name="sort" value="az" />}
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <label htmlFor="add-ingredient" className="text-xs font-semibold text-ink-soft">
               {selected.length > 0 ? "Add another ingredient" : "Pick an ingredient"}
@@ -191,6 +195,7 @@ export function IngredientFilter({
             {match === "any" && <input type="hidden" name="match" value="any" />}
             {without.length > 0 && <input type="hidden" name="not" value={without.join(",")} />}
             {style.length > 0 && <input type="hidden" name="style" value={style.join(",")} />}
+          {sort === "az" && <input type="hidden" name="sort" value="az" />}
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <label htmlFor="drop-ingredient" className="text-xs font-semibold text-ink-soft">
                 {without.length > 0 ? "Leave out another" : "Leave out drinks with… (out of something?)"}

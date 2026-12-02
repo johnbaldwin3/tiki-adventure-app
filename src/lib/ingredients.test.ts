@@ -10,6 +10,7 @@ import {
   getIngredient,
   ingredientsByFamily,
   resolveIngredient,
+  shortIngredientNames,
 } from "./ingredients";
 
 const recipes = [...seed, ...iba.cocktails] as { name: string; ingredients: { ingredient: string }[] }[];
@@ -103,5 +104,22 @@ describe("resolveLine / lineIds", () => {
     expect(resolveLine("Falernum liqueur", "not-real")?.ingredient.id).toBe("falernum");
     expect(resolveLine("House rum")).toBeNull();
     expect(lineIds(["House rum", "Falernum liqueur", "?"], ["navy-rum", null])).toEqual(["navy-rum", "falernum", null]);
+  });
+});
+
+describe("shortIngredientNames", () => {
+  it("uses catalog names without bracketed notes, in pour order", () => {
+    expect(shortIngredientNames(["Navy rum (ideally 54.5% alc./vol.)", "Lime juice (freshly squeezed)"])).toEqual([
+      "Navy rum",
+      "Lime / lime juice",
+    ]);
+  });
+
+  it("falls back to the recipe's own wording, trimmed of notes", () => {
+    expect(shortIngredientNames(["Mystery syrup (optional)", ""])).toEqual(["Mystery syrup"]);
+  });
+
+  it("prefers an explicit catalog id", () => {
+    expect(shortIngredientNames(["house rum"], ["navy-rum"])).toEqual(["Navy rum"]);
   });
 });

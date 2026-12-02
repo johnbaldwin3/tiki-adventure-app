@@ -90,3 +90,32 @@ test("home page is usable at a mobile viewport", async ({ page }) => {
   );
   expect(hasHorizontalScroll).toBe(false);
 });
+
+test("each row shows its ingredients with a labeled count, apart from the rating", async ({ page }) => {
+  await signIn(page, JOHN, "/?show=tasted");
+  const first = page.getByRole("region", { name: "All drinks" }).getByRole("listitem").first();
+  await expect(first).toContainText("Tiki Max");
+  // The count is words ("5 ingredients"), the rating stays its own pill.
+  await expect(first).toContainText(/\d+ ingredients?/);
+  await expect(first).toContainText("9.41");
+});
+
+test("the list can be sorted A–Z with letter sections and a jump bar", async ({ page }) => {
+  await signIn(page, JOHN, "/");
+  await page.getByRole("navigation", { name: "Sort drinks" }).getByRole("link", { name: "A–Z" }).click();
+  await expect(page).toHaveURL(/\?sort=az$/);
+  const list = page.getByRole("region", { name: "All drinks" }).getByRole("listitem");
+  await expect(list).toHaveCount(196);
+  const all = await list.evaluateAll((els) => els.map((e) => e.querySelector("span.text-sm")?.textContent?.trim() ?? ""));
+  const sorted = [...all].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
+  expect(all).toEqual(sorted);
+  const jump = page.getByRole("navigation", { name: "Jump to letter" });
+  await expect(jump.getByRole("link", { name: "Z", exact: true })).toBeVisible();
+  // Filters keep the sort.
+  await page.getByRole("navigation", { name: "Filter cocktails" }).getByRole("link", { name: /Tasted/ }).click();
+  await expect(page).toHaveURL(/\?show=tasted&sort=az$/);
+  await expect(list).toHaveCount(21);
+  await page.getByRole("navigation", { name: "Sort drinks" }).getByRole("link", { name: "Ranked" }).click();
+  await expect(page).toHaveURL(/\?show=tasted$/);
+  await expect(list.first()).toContainText("Tiki Max");
+});
