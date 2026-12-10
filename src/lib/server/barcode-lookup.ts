@@ -1,7 +1,7 @@
 import "server-only";
 import { INGREDIENTS } from "@/data/ingredients";
 import { asUpcA, parseVolumeMl, productName, tidy } from "../barcode";
-import { guessStyle } from "../bottle-guess";
+import { guessStyle, normalizeName } from "../bottle-guess";
 import { getIngredient } from "../ingredients";
 import { parseSize } from "../inventory";
 import { createSupabaseServerClient } from "../supabase-server";
@@ -137,4 +137,32 @@ export async function fetchScannedBottles(): Promise<{ product: string; catalogI
   return ((data ?? []) as { product: string; ingredient_id: string; size_ml: number | string | null }[])
     .map((r) => ({ product: tidy(r.product), catalogId: knownId(r.ingredient_id), sizeMl: parseSize(r.size_ml) }))
     .filter((r) => r.product && r.catalogId);
+}
+
+/**
+ * The barcode saved for one bottle in our bar (its style and name), or null.
+ * A bottle with no name of its own is saved under its style's name.
+ */
+export async function barcodeForBottle(ingredientId: string, product: string): Promise<string | null> {
+  const db = await createSupabaseServerClient();
+  const { data, error } = await db
+    .from("bottle_barcodes")
+    .select("barcode, product")
+    .eq("ingredient_id", ingredientId)
+    .order("updated_at", { ascending: false })
+    .limit(50);
+  if (error) {
+    console.error("bottle_barcodes read for bottle failed", error);
+    return null;
+  }
+  const want = normalizeName(product).trim();
+  const row = ((data ?? []) as { barcode: string; product: string }[]).find((r) => normalizeName(r.product).trim() === want);
+  return row?.barcode ?? null;
+}
+
+/** Takes a barcode off, if it still belongs to this style (best effort; migration 0023). */
+export async function forgetBarcode(code: string, ingredientId: string): Promise<void> {
+  const db = await createSupabaseServerClient();
+  const { error } = await db.from("bottle_barcodes").delete().eq("barcode", code).eq("ingredient_id", ingredientId);
+  if (error) console.error("bottle_barcodes remove failed", error);
 }

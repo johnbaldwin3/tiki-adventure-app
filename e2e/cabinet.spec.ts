@@ -503,22 +503,104 @@ test("quicker adds: suggestions and AI fill-in while typing, and barcodes rememb
   await page.getByRole("button", { name: "Fill in the rest with AI" }).click();
   await expect(page.getByLabel("Style in our catalog")).toHaveValue("overproof-aged-pot-rum");
 
-  // Nobody knows this one: type its name, and it's remembered once saved.
+  // Nobody knows this one: snap the label, the AI helper reads it, and the barcode is saved with it.
   await page.goto("/cabinet/scan?barcode=1");
   await page.getByLabel("Or type the number under the bars").fill("5010327000176");
   await page.getByRole("button", { name: "Look up" }).click();
-  await expect(page.getByRole("heading", { name: "New barcode: type the bottle's name" })).toBeFocused();
-  await page.getByLabel("Bottle", { exact: true }).fill("Pusser's Gunpowder Proof");
-  await page.getByLabel("Style in our catalog").selectOption("navy-rum");
-  await page.getByLabel("Bottle size").selectOption("700");
+  await expect(page.getByRole("heading", { name: "New barcode: snap the bottle" })).toBeFocused();
+  await expect(page.getByText("A receipt", { exact: true })).toBeHidden(); // a bottle, not a receipt
+  await page.getByLabel("Photo of the bottle's label").setInputFiles({ name: "p.png", mimeType: "image/png", buffer: PNG });
+  await page.getByRole("button", { name: "Read the photo" }).click();
+  await expect(page.getByRole("heading", { name: "Check the bottle, then save" })).toBeFocused();
+  await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Pusser's Gunpowder Proof");
+  await expect(page.getByText("Barcode 5010327000176 is saved with this bottle")).toBeVisible();
+  const photoAxe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(photoAxe.violations).toEqual([]);
   await page.getByRole("button", { name: "Save to our bar" }).click();
   await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=navy-rum/);
+  // The next scan needs no AI.
   await page.goto("/cabinet/scan?barcode=1");
   await page.getByLabel("Or type the number under the bars").fill("5010327000176");
   await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByText("someone in Equal Parts has scanned this bottle before")).toBeVisible();
   await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Pusser's Gunpowder Proof");
   await expect(page.getByLabel("Style in our catalog")).toHaveValue("navy-rum");
   await expect(page.getByLabel("Bottle size")).toHaveValue("700");
+
+  // ...or type its name instead.
+  await page.goto("/cabinet/scan?barcode=1");
+  await page.getByLabel("Or type the number under the bars").fill("4006040052302");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await page.getByRole("button", { name: "Type its name instead" }).click();
+  await expect(page.getByRole("heading", { name: "New barcode: type the bottle's name" })).toBeVisible();
+  await page.getByLabel("Bottle", { exact: true }).fill("Wray & Nephew Overproof");
+  await page.getByLabel("Style in our catalog").selectOption("overproof-aged-pot-rum");
+  await page.getByLabel("Bottle size").selectOption("1000");
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=overproof-aged-pot-rum/);
+  await page.goto("/cabinet/scan?barcode=1");
+  await page.getByLabel("Or type the number under the bars").fill("4006040052302");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Wray & Nephew Overproof");
+});
+
+test("barcodes: optional when typing a bottle in, and added, changed or cleared on any bottle", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet");
+  const lookUp = async (code: string) => {
+    await page.goto("/cabinet/scan?barcode=1");
+    await page.getByLabel("Or type the number under the bars").fill(code);
+    await page.getByRole("button", { name: "Look up" }).click();
+  };
+
+  // Typing a bottle in: a mistyped barcode is caught; a good one is saved with it.
+  await signIn(page, JOHN, "/cabinet/scan?type=1");
+  await page.getByLabel("Bottle", { exact: true }).fill("Pusser's Gunpowder Proof");
+  await page.getByLabel("Style in our catalog").selectOption("navy-rum");
+  await page.getByLabel("Bottle size").selectOption("700");
+  await page.getByLabel("Barcode").fill("5010327000175");
+  await page.getByLabel("Barcode").blur();
+  await expect(page.getByText("That isn't a valid barcode.")).toBeVisible();
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "That barcode isn't valid." })).toBeFocused();
+  await page.getByLabel("Barcode").fill("5010327000176");
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=navy-rum/);
+  await lookUp("5010327000176");
+  await expect(page.getByText("someone in Equal Parts has scanned this bottle before")).toBeVisible();
+
+  // Its edit page shows the barcode; renaming the bottle keeps the barcode in step.
+  await page.goto("/cabinet/bottle/navy-rum");
+  await expect(page.getByLabel("Barcode")).toHaveValue("5010327000176");
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(axe.violations).toEqual([]);
+  await page.getByLabel(/Which bottle/).fill("Pusser's Gunpowder Proof Navy Rum");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
+  await lookUp("5010327000176");
+  await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Pusser's Gunpowder Proof Navy Rum");
+
+  // A bad one is refused; changing it takes the old one off.
+  await page.goto("/cabinet/bottle/navy-rum");
+  await page.getByLabel("Barcode").fill("123");
+  await page.getByLabel("Barcode").blur();
+  await expect(page.getByText("That isn't a valid barcode.")).toBeVisible();
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "That barcode isn't valid." })).toBeVisible();
+  await page.getByLabel("Barcode").fill("0 12345 67890 5");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
+  await page.goto("/cabinet/bottle/navy-rum");
+  await expect(page.getByLabel("Barcode")).toHaveValue("0012345678905");
+  await lookUp("5010327000176");
+  await expect(page.getByRole("heading", { name: "New barcode: snap the bottle" })).toBeFocused();
+
+  // Clearing it takes it off.
+  await page.goto("/cabinet/bottle/navy-rum");
+  await page.getByLabel("Barcode").fill("");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
+  await page.goto("/cabinet/bottle/navy-rum");
+  await expect(page.getByLabel("Barcode")).toHaveValue("");
 });
 
 test("edit one bottle (style, name, size, level), remove it, and clear the whole bar", async ({ page }, testInfo) => {
