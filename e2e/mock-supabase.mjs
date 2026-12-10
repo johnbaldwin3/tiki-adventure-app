@@ -401,6 +401,61 @@ function handleShared(name, req, res, url) {
   sendJson(res, 405, { message: `mock-supabase: unsupported ${name} method` });
 }
 
+// Bottle barcodes (migration 0022): shared by all members; updated_by must
+// be the writer. Plus stand-ins for Open Food Facts and UPCitemdb:
+//  - 0012345678905: Open Food Facts knows it (Smith & Cross, 750 ml)
+//  - 0036000291452: only UPCitemdb knows it (Plantation O.F.T.D., 1 L)
+//  - anything else: nobody knows it
+const bottleBarcodes = new Map();
+function handleBarcodes(req, res, url) {
+  if (url.pathname.startsWith("/__off/api/v2/product/")) {
+    const code = url.pathname.split("/").pop().replace(/\.json$/, "");
+    if (code === "0012345678905") {
+      sendJson(res, 200, {
+        status: 1,
+        product: { brands: "Smith & Cross", product_name: "Smith & Cross Traditional Jamaica Rum", quantity: "750 ml" },
+      });
+    } else {
+      sendJson(res, 404, { status: 0, status_verbose: "product not found" });
+    }
+    return true;
+  }
+  if (url.pathname === "/__upcitemdb/prod/trial/lookup") {
+    const upc = url.searchParams.get("upc");
+    sendJson(
+      res,
+      200,
+      upc === "036000291452"
+        ? { code: "OK", total: 1, items: [{ ean: "0036000291452", title: "Plantation O.F.T.D. Overproof Rum 1L", brand: "Plantation", size: "1 L" }] }
+        : { code: "OK", total: 0, items: [] }
+    );
+    return true;
+  }
+  if (url.pathname !== "/rest/v1/bottle_barcodes") return false;
+  const email = bearerEmail(req);
+  const taster = email ? accounts.get(email) : null;
+  if (req.method === "GET") {
+    const eq = (url.searchParams.get("barcode") ?? "").replace(/^eq\./, "");
+    const rows = taster ? [...bottleBarcodes.values()].filter((r) => !eq || r.barcode === eq) : [];
+    sendJson(res, 200, rows.map((r) => project(r, url.searchParams.get("select"))));
+    return true;
+  }
+  if (req.method === "POST") {
+    readBody(req).then((body) => {
+      const rows = [body].flat();
+      if (!taster || url.searchParams.get("on_conflict") !== "barcode" || rows.some((r) => r.updated_by !== taster)) {
+        return sendJson(res, 403, { code: "42501", message: 'new row violates row-level security policy for table "bottle_barcodes"' });
+      }
+      for (const r of rows) bottleBarcodes.set(r.barcode, { ...bottleBarcodes.get(r.barcode), ...r });
+      res.writeHead(201);
+      res.end();
+    });
+    return true;
+  }
+  sendJson(res, 405, { message: "mock-supabase: unsupported bottle_barcodes method" });
+  return true;
+}
+
 // "Database down" switch for e2e/db-down.spec.ts (POST /__mock/db-down with
 // {"down": true|false}). While on, every PostgREST request returns 500; auth
 // keeps working. That spec runs in its own Playwright project after the others.
@@ -514,6 +569,7 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === "POST" && url.pathname === "/__mock/reset-shared") {
     for (const t of Object.values(shared)) t.rows.clear();
+    bottleBarcodes.clear();
     pours.clear();
     res.writeHead(204);
     res.end();
@@ -547,6 +603,7 @@ const server = http.createServer((req, res) => {
   if (handleInviteMocks(req, res, url, match?.[1])) return;
   if (handleCollectionMocks(req, res, url, match?.[1])) return;
   if (handlePours(req, res, url)) return;
+  if (handleBarcodes(req, res, url)) return;
   // member_directory() (migration 0021): everyone, with how they relate to
   // the viewer. The seeded four count as members; anyone who joined by
   // invite counts once they've signed in.

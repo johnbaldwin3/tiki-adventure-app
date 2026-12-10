@@ -95,7 +95,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     tips: [
       <>Tap {b("Add what we have")} (later {b("Edit our bar")}) and tick what&apos;s on your shelf.</>,
       <>No ticking needed: {b("Scan a bottle or receipt")} reads a photo of a bottle (or a shop receipt) and fills in the form for you to check.</>,
-      <>No photo? {b("Type in a bottle")} by name and the app guesses its style.</>,
+      <>Quicker: {b("Scan a barcode")} with your phone&apos;s camera. A bottle anyone here has saved before fills in at once; others are looked up in free product databases.</>,
+      <>No photo? {b("Type in a bottle")}: tap a match as you type, or let the AI helper fill in the name, style and size.</>,
       <>The page shows what you can make tonight, and {b("Buy next")}: single bottles that would unlock the most new drinks.</>,
       <>Want it to keep count? Set each bottle&apos;s size and how full it is, and it warns you when something is {b("running low")}.</>,
       <>Tap {b("Edit")} next to any bottle to change what it is, its name, size or how much is left, or to remove it. {b("Clear our bar and start fresh")} empties the whole shelf.</>,

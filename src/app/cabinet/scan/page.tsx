@@ -5,7 +5,9 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { ingredientsByFamily } from "@/lib/ingredients";
 import { fetchBar } from "@/lib/cabinet-data";
 import { describeLeft } from "@/lib/inventory";
-import { ScanBar, type CurrentBar } from "./scan-bar";
+import type { KnownBottle } from "@/lib/barcode";
+import { fetchScannedBottles } from "@/lib/server/barcode-lookup";
+import { ScanBar, type CurrentBar, type ScanMode } from "./scan-bar";
 
 export const dynamic = "force-dynamic";
 // Reading a photo with the model can take a while.
@@ -14,9 +16,17 @@ export const metadata: Metadata = { title: "Scan into our bar", robots: { index:
 
 export default async function ScanPage({ searchParams }: PageProps<"/cabinet/scan">) {
   const sp = await searchParams;
-  const startTyped = sp.type === "1";
+  const startMode: ScanMode = sp.type === "1" ? "typed" : sp.barcode === "1" ? "barcode" : "photo";
   const user = await getSignedInUser();
-  if (!user) redirect(startTyped ? "/login?next=%2Fcabinet%2Fscan%3Ftype%3D1" : "/login?next=%2Fcabinet%2Fscan");
+  if (!user) {
+    redirect(
+      startMode === "typed"
+        ? "/login?next=%2Fcabinet%2Fscan%3Ftype%3D1"
+        : startMode === "barcode"
+          ? "/login?next=%2Fcabinet%2Fscan%3Fbarcode%3D1"
+          : "/login?next=%2Fcabinet%2Fscan"
+    );
+  }
   if (!user.taster) redirect("/cabinet");
   // What's in our bar now (shown when a save would replace it).
   const bar = await fetchBar().catch((err) => {
@@ -33,19 +43,30 @@ export default async function ScanPage({ searchParams }: PageProps<"/cabinet/sca
   const catalog = ingredientsByFamily()
     .map((g) => ({ family: g.family, items: g.items.filter((i) => !i.staple).map((i) => ({ id: i.id, name: i.name, brands: i.brands })) }))
     .filter((g) => g.items.length > 0);
+  // Suggestions while typing: bottles saved by barcode (with sizes) first, then the catalog's example brands.
+  const scanned = await fetchScannedBottles().catch((err) => {
+    unstable_rethrow(err);
+    console.error("scan: failed to load scanned bottles", err);
+    return [];
+  });
+  const known: KnownBottle[] = [
+    ...scanned.map((b) => ({ ...b, from: "scanned" as const })),
+    ...catalog.flatMap((g) => g.items.flatMap((i) => i.brands.map((brand) => ({ product: brand, catalogId: i.id, sizeMl: null, from: "catalog" as const })))),
+  ];
+  const heading = {
+    photo: { title: "Scan into our bar", icon: "📷", intro: "Snap a bottle to add it with its size and how full it is, or a receipt to add what you bought. Quicker: scan its barcode, or type it in." },
+    typed: { title: "Add a bottle", icon: "🍾", intro: "Start typing the bottle's name and pick a match, or let the AI helper fill in the rest. Add its size and how full it is." },
+    barcode: { title: "Scan a barcode", icon: "⚡", intro: "Point the camera at the barcode on the bottle. Bottles we've scanned before fill in at once." },
+  }[startMode];
   return (
     <PageShell
       back={{ href: "/cabinet", label: "Our bar" }}
       eyebrow="Our home bar"
-      title={startTyped ? "Add a bottle" : "Scan into our bar"}
-      icon={startTyped ? "🍾" : "📷"}
-      intro={
-        startTyped
-          ? "Type the bottle's name and we'll guess its style. Add its size and how full it is."
-          : "Snap a bottle to add it with its size and how full it is, or a receipt to add what you bought. No photo? Type it in."
-      }
+      title={heading.title}
+      icon={heading.icon}
+      intro={heading.intro}
     >
-      <ScanBar catalog={catalog} current={current} startTyped={startTyped} />
+      <ScanBar catalog={catalog} current={current} known={known} startMode={startMode} />
     </PageShell>
   );
 }
