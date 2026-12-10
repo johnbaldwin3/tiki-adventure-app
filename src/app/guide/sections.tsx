@@ -104,6 +104,18 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     link: { href: "/cabinet", label: "Open our bar" },
   },
   {
+    id: "pick",
+    icon: "🎲",
+    title: "Pick a drink",
+    summary: "What can we make tonight? Drinks from your bar, best first.",
+    tips: [
+      <>Drinks you have every ingredient for come first, then ones {b("one bottle away")} and {b("two bottles away")}, each saying what you need.</>,
+      <>Within each group your favourites lead. Drinks you haven&apos;t rated sit in the middle.</>,
+      <>Narrow it to {b("Not tried yet")} or a base spirit (&quot;In the mood for&quot; gin, rum…), or tap {b("Pick one for us")} for a random drink you can make now.</>,
+    ],
+    link: { href: "/pick", label: "Pick a drink" },
+  },
+  {
     id: "made",
     icon: "🥂",
     title: "We made this",

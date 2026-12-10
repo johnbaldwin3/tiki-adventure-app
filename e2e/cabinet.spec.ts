@@ -30,6 +30,10 @@ test.describe("signed out", () => {
     await page.goto("/cabinet");
     await expect(page).toHaveURL(/\/login\?next=%2Fcabinet$/);
   });
+  test("so does pick a drink", async ({ page }) => {
+    await page.goto("/pick");
+    await expect(page).toHaveURL(/\/login\?next=%2Fpick$/);
+  });
   test("so does the edit page", async ({ page }) => {
     await page.goto("/cabinet/edit");
     await expect(page).toHaveURL(/\/login\?next=%2Fcabinet%2Fedit$/);
@@ -589,4 +593,60 @@ test("edit one bottle (style, name, size, level), remove it, and clear the whole
   await expect(page).toHaveURL(/\/cabinet\?cleared=1$/);
   await expect(page.getByRole("status")).toContainText("Our bar is cleared.");
   await expect(page.getByText(/^0 ingredients on the shelf/)).toBeVisible();
+});
+
+test("pick a drink: ready first, then near-misses, with filters and a random pick", async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet and shopping list");
+
+  // Stock the bar: Painkiller, Jungle Bird and Garibaldi are ready, Royal Hawaiian needs gin.
+  await signIn(page, JOHN, "/cabinet/edit");
+  for (const family of ["Rum", "Juices & purées", "Other", "Syrups", "Amari, aperitivi & absinthe"]) await openFamily(page, family);
+  for (const id of ["navy-rum", "dark-rum", "pineapple-juice", "cream-of-coconut", "rich-sugar-syrup", "orgeat-syrup", "italian-red-bitter"]) {
+    await page.locator(`#have-${id}`).check();
+  }
+  await page.getByRole("button", { name: "Save our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?saved=1$/);
+
+  // Linked from the bar.
+  await page.getByRole("link", { name: /Pick a drink/ }).click();
+  await expect(page).toHaveURL(/\/pick$/);
+  await expect(page).toHaveTitle(/Pick a drink/);
+  await expect(page.getByText("3 drinks we can make right now, favourites first.")).toBeVisible();
+
+  // Our best-rated first; the untried Garibaldi counts as our average (above Jungle Bird's 8.14).
+  const now = page.getByRole("list", { name: "Make it now" });
+  await expect(now.getByRole("link")).toHaveText(["Painkiller ›", "Garibaldi ›", "Jungle Bird ›"]);
+  const oneAway = page.getByRole("list", { name: "One bottle away" });
+  const royal = oneAway.getByRole("listitem").filter({ has: page.getByRole("link", { name: /Royal Hawaiian/ }) });
+  await expect(royal).toContainText("Need: London dry gin");
+  await expect(page.getByRole("region", { name: /Two bottles away/ })).toBeVisible();
+
+  // A random pick, from the ready drinks only.
+  await page.getByRole("button", { name: "Pick one for us" }).click();
+  await expect(page.getByRole("status").getByRole("link", { name: /^(Painkiller|Jungle Bird|Garibaldi)$/ })).toBeVisible();
+  await page.getByRole("button", { name: "Pick another" }).click();
+  await expect(page.getByRole("status").getByRole("link", { name: /^(Painkiller|Jungle Bird|Garibaldi)$/ })).toBeVisible();
+
+  // Base spirit filter: gin leaves only gin drinks, and nothing is ready.
+  await page.getByRole("navigation", { name: "Pick filters" }).getByRole("link", { name: "Gin", exact: true }).click();
+  await expect(page).toHaveURL(/\/pick\?base=gin$/);
+  await expect(page.getByText(/Nothing we can make with everything on hand with these filters/)).toBeVisible();
+  await expect(page.getByRole("list", { name: "One bottle away" }).getByRole("link", { name: /Royal Hawaiian/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Painkiller/ })).toHaveCount(0);
+
+  // Add the missing bottle to the shopping list; we come back to the same view.
+  await page.getByRole("button", { name: "Add to shopping list: London dry gin for Royal Hawaiian" }).click();
+  await expect(page).toHaveURL(/\/pick\?base=gin&shopping=added$/);
+  await expect(page.getByRole("status")).toContainText("Added to the shopping list.");
+
+  // Not tried yet + Anything.
+  await page.getByRole("link", { name: "Anything", exact: true }).click();
+  await page.getByRole("link", { name: "Not tried yet", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/pick\?show=untasted$/);
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(results.violations).toEqual([]);
+
+  // Clean up so reruns start empty.
+  expect((await request.post(`${MOCK_URL}/__mock/reset-shared`)).ok()).toBe(true);
 });

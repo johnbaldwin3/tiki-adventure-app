@@ -437,6 +437,12 @@ export default async function Page({ searchParams }: PageProps<"/">) {
             Shopping list <span aria-hidden="true">→</span>
           </Link>
           <Link
+            href="/pick"
+            className="rounded-full px-2 py-1 text-sm font-semibold text-teal underline-offset-2 hover:underline"
+          >
+            Pick a drink <span aria-hidden="true">→</span>
+          </Link>
+          <Link
             href="/next"
             className="rounded-full px-2 py-1 text-sm font-semibold text-teal underline-offset-2 hover:underline"
           >
