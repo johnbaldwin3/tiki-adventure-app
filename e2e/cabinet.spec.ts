@@ -426,6 +426,101 @@ test("type a bottle into our bar (no photo)", async ({ page }, testInfo) => {
   await expect(row("Overproof aged pot-still rum")).toContainText("about 750 ml");
 });
 
+test("quicker adds: suggestions and AI fill-in while typing, and barcodes remembered for next time", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet");
+  const row = (name: string) =>
+    page.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name: new RegExp(`^${name}`) }) });
+
+  // Typing suggests catalog brands; a pick fills in the style.
+  await signIn(page, JOHN, "/cabinet/scan?type=1");
+  await page.getByLabel("Bottle", { exact: true }).fill("hamp");
+  const matches = page.getByRole("list", { name: "Matching bottles" });
+  await matches.getByRole("button", { name: /^Hampden Estate HLCF Classic/ }).click();
+  await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Hampden Estate HLCF Classic");
+  await expect(page.getByLabel("Style in our catalog")).toHaveValue("overproof-aged-pot-rum");
+  await expect(page.getByText("Filled in from a bottle we know.")).toBeVisible();
+  await expect(matches).toBeHidden();
+
+  // A bottle the catalog doesn't know: the AI helper fills in name, style and size.
+  await page.goto("/cabinet/scan?type=1");
+  await page.getByLabel("Bottle", { exact: true }).fill("doorlys 12");
+  await page.getByRole("button", { name: "Fill in the rest with AI" }).click();
+  await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Doorly's 12 Year Old Rum");
+  await expect(page.getByLabel("Style in our catalog")).toHaveValue("aged-caribbean-rum");
+  await expect(page.getByLabel("Bottle size")).toHaveValue("750");
+  await expect(page.getByText("Filled in by the AI helper. Check it before saving.")).toBeVisible();
+  await expect(page.getByText("Doorly's also makes a 5 and 8 year; 12 year assumed.")).toBeVisible();
+  const lastAsk = await (await page.request.get(`${MOCK_URL}/__mock/last-openrouter`)).json();
+  expect(lastAsk.response_format.json_schema.name).toBe("bottle_name");
+
+  // Barcode page, from our bar. No camera in the test browser: type the number.
+  await page.goto("/cabinet");
+  await page.getByRole("link", { name: /Scan a barcode/ }).click();
+  await expect(page).toHaveURL(/\/cabinet\/scan\?barcode=1$/);
+  await expect(page.getByRole("heading", { level: 2, name: "Scan a barcode" })).toBeVisible();
+  const number = page.getByLabel("Or type the number under the bars");
+
+  // A bad check digit is caught before any lookup.
+  await number.fill("012345678906");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "That isn't a valid barcode." })).toBeFocused();
+
+  // Open Food Facts knows this one: name, size and a guessed style.
+  await number.fill("0 12345 67890 5");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByRole("heading", { name: "Check the bottle, then save" })).toBeFocused();
+  await expect(page.getByText("Found it on Open Food Facts.")).toBeVisible();
+  await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Smith & Cross Traditional Jamaica Rum");
+  await expect(page.getByLabel("Style in our catalog")).toHaveValue("overproof-aged-pot-rum");
+  await expect(page.getByLabel("Bottle size")).toHaveValue("750");
+  const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(r.violations).toEqual([]);
+  await page.getByLabel(/How full/).fill("50");
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=overproof-aged-pot-rum/);
+  await expect(row("Overproof aged pot-still rum")).toContainText("Smith & Cross Traditional Jamaica Rum");
+
+  // The next scan of that barcode is ours: instant, with the saved details.
+  await page.goto("/cabinet/scan?barcode=1");
+  await page.getByLabel("Or type the number under the bars").fill("012345678905");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByText("someone in Equal Parts has scanned this bottle before")).toBeVisible();
+  await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Smith & Cross Traditional Jamaica Rum");
+  // ...and it's suggested while typing, with its size.
+  await page.goto("/cabinet/scan?type=1");
+  await page.getByLabel("Bottle", { exact: true }).fill("smith");
+  await expect(
+    page.getByRole("list", { name: "Matching bottles" }).getByRole("button", { name: /Smith & Cross Traditional Jamaica Rum.*750 ml.*scanned before/ })
+  ).toBeVisible();
+
+  // Only UPCitemdb knows this one, and the catalog can't guess its style: ask the AI helper.
+  await page.goto("/cabinet/scan?barcode=1");
+  await page.getByLabel("Or type the number under the bars").fill("036000291452");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByText("Found it in a product database (UPCitemdb).")).toBeVisible();
+  await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Plantation O.F.T.D. Overproof Rum");
+  await expect(page.getByLabel("Bottle size")).toHaveValue("1000");
+  await page.getByRole("button", { name: "Fill in the rest with AI" }).click();
+  await expect(page.getByLabel("Style in our catalog")).toHaveValue("overproof-aged-pot-rum");
+
+  // Nobody knows this one: type its name, and it's remembered once saved.
+  await page.goto("/cabinet/scan?barcode=1");
+  await page.getByLabel("Or type the number under the bars").fill("5010327000176");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByRole("heading", { name: "New barcode: type the bottle's name" })).toBeFocused();
+  await page.getByLabel("Bottle", { exact: true }).fill("Pusser's Gunpowder Proof");
+  await page.getByLabel("Style in our catalog").selectOption("navy-rum");
+  await page.getByLabel("Bottle size").selectOption("700");
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=navy-rum/);
+  await page.goto("/cabinet/scan?barcode=1");
+  await page.getByLabel("Or type the number under the bars").fill("5010327000176");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Pusser's Gunpowder Proof");
+  await expect(page.getByLabel("Style in our catalog")).toHaveValue("navy-rum");
+  await expect(page.getByLabel("Bottle size")).toHaveValue("700");
+});
+
 test("edit one bottle (style, name, size, level), remove it, and clear the whole bar", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet");
 

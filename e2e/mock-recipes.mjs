@@ -165,6 +165,12 @@ export function createRecipeMocks({ cocktails, tastings, accounts, bearerEmail, 
           fillPercent: 62,
           warnings: ["Dark glass, so the level is a rough guess."],
         };
+      } else if (task === "bottle_name") {
+        answer = /NOT A BOTTLE/.test(text)
+          ? { found: false, product: "", catalogId: "", sizeMl: 0, warnings: [] }
+          : /Plantation/.test(text)
+            ? { found: true, product: "Planteray O.F.T.D. Overproof Rum", catalogId: "overproof-aged-pot-rum", sizeMl: 700, warnings: [] }
+            : { found: true, product: "Doorly's 12 Year Old Rum", catalogId: "aged-caribbean-rum", sizeMl: 750, warnings: ["Doorly's also makes a 5 and 8 year; 12 year assumed."] };
       } else if (task === "receipt") {
         answer = {
           found: true,

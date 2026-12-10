@@ -6,7 +6,9 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { isLow } from "@/lib/inventory";
 import { readBottleForm, readReceiptForm, type BottleDraft, type BottleSave, type ReceiptDraft, type RowProblem } from "@/lib/scan";
 import { ImportError } from "@/lib/server/recipe-ai";
-import { scanBottlePhoto, scanReceiptPhoto } from "@/lib/server/scan-ai";
+import { normalizeBarcode } from "@/lib/barcode";
+import { lookupBarcode, rememberBarcode, type BarcodeSource } from "@/lib/server/barcode-lookup";
+import { autofillBottleName, scanBottlePhoto, scanReceiptPhoto } from "@/lib/server/scan-ai";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 /**
@@ -105,6 +107,11 @@ export async function saveScannedBottle(prev: SaveScanState, formData: FormData)
   const save = readBottleForm(formData);
   if (!save) return { submission, message: "Pick what it is and its size, then save.", problems: [] };
   if (!(await saveBottles([save], taster.id))) return { submission, message: "Saving failed. Please try again.", problems: [] };
+  // Scanned? Remember the barcode, so the next scan of this bottle (by anyone) is instant.
+  const barcode = normalizeBarcode(formData.get("barcode"));
+  if (barcode && save.bottle) {
+    await rememberBarcode(barcode, { product: save.bottle, ingredientId: save.ingredientId, sizeMl: save.sizeMl }, taster.id);
+  }
   redirect(`/cabinet/levels?levels=saved&id=${save.ingredientId}#level-${save.ingredientId}`);
 }
 
@@ -122,4 +129,57 @@ export async function saveReceipt(prev: SaveScanState, formData: FormData): Prom
   if (saves.length === 0) return { submission, message: "Tick at least one item to add.", problems: [] };
   if (!(await saveBottles(saves, taster.id))) return { submission, message: "Saving failed. Please try again.", problems: [] };
   redirect(`/cabinet?scanned=${saves.length}`);
+}
+
+export interface BarcodeResult {
+  status: "found" | "unknown" | "invalid" | "error";
+  barcode: string;
+  source: BarcodeSource | null;
+  bottle: BottleDraft | null;
+  message: string | null;
+}
+
+/** A scanned or typed barcode -> a bottle to check (ours first, then the free product databases). */
+export async function findBarcode(raw: string): Promise<BarcodeResult> {
+  const none = { source: null, bottle: null };
+  if (!(await requireTaster())) return { status: "error", barcode: "", ...none, message: "Only members can add to our bar." };
+  const barcode = normalizeBarcode(raw);
+  if (!barcode) {
+    return { status: "invalid", barcode: "", ...none, message: "That isn't a valid barcode. Check the numbers under the bars (12 or 13 digits)." };
+  }
+  try {
+    const hit = await lookupBarcode(barcode);
+    if (!hit) return { status: "unknown", barcode, ...none, message: null };
+    return {
+      status: "found",
+      barcode,
+      source: hit.source,
+      bottle: { product: hit.product, catalogId: hit.catalogId, sizeMl: hit.sizeMl, fillPercent: 100, warnings: [] },
+      message: null,
+    };
+  } catch (err) {
+    console.error("findBarcode failed", err);
+    return { status: "error", barcode, ...none, message: "Couldn't look that up. Type the bottle's name instead." };
+  }
+}
+
+export interface AutofillResult {
+  bottle: BottleDraft | null;
+  message: string | null;
+}
+
+/** AI fill-in for a typed bottle name: its full name, style and usual size (one short model call). */
+export async function autofillBottle(raw: string): Promise<AutofillResult> {
+  if (!(await requireTaster())) return { bottle: null, message: "Only members can add to our bar." };
+  const name = String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (name.length < 3) return { bottle: null, message: "Type a bit more of the bottle's name first." };
+  try {
+    const bottle = await autofillBottleName(name);
+    return bottle
+      ? { bottle, message: null }
+      : { bottle: null, message: "The AI helper didn't recognise that bottle. Pick the style yourself." };
+  } catch (err) {
+    console.error("autofillBottle failed", err);
+    return { bottle: null, message: err instanceof ImportError ? err.userMessage : "Something went wrong. Please try again." };
+  }
 }

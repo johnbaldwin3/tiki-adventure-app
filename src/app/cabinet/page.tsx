@@ -189,6 +189,9 @@ export default async function CabinetPage({
       <Link href="/cabinet/scan" className="w-fit px-1 text-sm font-semibold text-teal underline-offset-2 hover:underline">
         <span aria-hidden="true">📷 </span>Scan a bottle or receipt <span aria-hidden="true">→</span>
       </Link>
+      <Link href="/cabinet/scan?barcode=1" className="w-fit px-1 text-sm font-semibold text-teal underline-offset-2 hover:underline">
+        <span aria-hidden="true">⚡ </span>Scan a barcode <span aria-hidden="true">→</span>
+      </Link>
       <Link href="/cabinet/scan?type=1" className="w-fit px-1 text-sm font-semibold text-teal underline-offset-2 hover:underline">
         <span aria-hidden="true">✍️ </span>Type in a bottle <span aria-hidden="true">→</span>
       </Link>
