@@ -7,13 +7,15 @@ import {
   type RawCollectionRow,
   type RawMembershipRow,
 } from "./collections";
-import { supabase } from "./supabase";
+import { getReadClient } from "./read-client";
 
 /**
- * All collections and who's in them (public reads, like the cocktail list).
- * Cached per request, since the list, card and suggestion pages all use it.
+ * All collections and who's in them, read as the viewer (members only since
+ * migration 0018: the anon key gets "permission denied"). Cached per request,
+ * since the list, card and suggestion pages all use it.
  */
 export const fetchCollections = cache(async (): Promise<{ collections: Collection[]; memberships: Membership[] }> => {
+  const supabase = await getReadClient();
   const [{ data: cols, error: colError }, { data: mems, error: memError }] = await Promise.all([
     supabase.from("collections").select("id, slug, name, description, sort_order, built_in"),
     supabase.from("cocktail_collections").select("cocktail_id, collection_id, note, note_url"),
