@@ -1,9 +1,10 @@
 import { cache } from "react";
 import type { StyleOverride } from "./styles";
-import { supabase } from "./supabase";
+import { getReadClient } from "./read-client";
 
-/** Every taster fix to the computed style tags, by cocktail id (public reads). Cached per request. */
+/** Every taster fix to the computed style tags, by cocktail id, read as the viewer (members only). Cached per request. */
 export const fetchStyleOverrides = cache(async (): Promise<Map<string, StyleOverride[]>> => {
+  const supabase = await getReadClient();
   const { data, error } = await supabase.from("cocktail_style_overrides").select("cocktail_id, tag, include");
   if (error) throw new Error(`Failed to fetch style fixes: ${error.message}`);
   const out = new Map<string, StyleOverride[]>();
