@@ -411,7 +411,7 @@ review pass:
 35. ✅ Leave out an ingredient — a "Leave out" picker in the ingredient filter hides drinks that need it ("we're out of lime"), incl. broad picks like "Any gin"; optional lines don't count (`?not=`)
 36. ✅ Recipe at a glance + A–Z — each list row shows "N ingredients" (in words, so it never reads as a score) and the ingredients in pour order; a Sort: Ranked / A–Z switch, with letter sections and a jump bar (`?sort=az`)
 37. ✅ Quicker bottle adds — scan a bottle's barcode with the phone camera (ZXing, works in iPhone Safari) or type its number; looked up in our own saved barcodes first, then Open Food Facts and UPCitemdb (free, no keys), and remembered once saved so the next scan is instant (migration 0022); typing a bottle name suggests saved bottles and catalog brands, and "Fill in the rest with AI" fills name, style and usual size
-38. ✅ Pick a drink — `/pick` lists what our bar can make now, then drinks one and two bottles away (each saying what's missing, with an add-to-shopping-list button), favourites first (untried drinks count as our average); filter by not tried / tried and base spirit, and "Pick one for us" picks a random ready drink; no database change
+39. ✅ Pick a drink — `/pick` lists what our bar can make now, then drinks one and two bottles away (each saying what's missing, with an add-to-shopping-list button), favourites first (untried drinks count as our average); filter by not tried / tried and base spirit, and "Pick one for us" picks a random ready drink; no database change
 
 ## Future ideas (not yet scheduled)
 
