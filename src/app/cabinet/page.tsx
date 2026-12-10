@@ -235,6 +235,11 @@ export default async function CabinetPage({
         <SectionHeading id="ready-heading">
           Ready to make ({summary.ready.length})
         </SectionHeading>
+        {cabinet.size > 0 && (
+          <Link href="/pick" className="w-fit px-1 text-sm font-semibold text-teal underline-offset-2 hover:underline">
+            <span aria-hidden="true">🎲 </span>Pick a drink: favourites first, plus near-misses <span aria-hidden="true">→</span>
+          </Link>
+        )}
         {summary.ready.length === 0 ? (
           <p className={`${card} text-sm italic text-ink-faint`}>
             {cabinet.size === 0
