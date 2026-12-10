@@ -120,16 +120,18 @@ export async function callModelWithCitations(
     );
   }
   const body = (await res.json().catch(() => null)) as {
-    choices?: { message?: { content?: unknown; annotations?: unknown } }[];
+    choices?: { finish_reason?: unknown; message?: { content?: unknown; annotations?: unknown } }[];
   } | null;
+  // e.g. "length" when thinking used up max_tokens: logged so failures say why.
+  const finish = String(body?.choices?.[0]?.finish_reason ?? "unknown");
   const content = body?.choices?.[0]?.message?.content;
   const citations = parseCitations(body?.choices?.[0]?.message?.annotations);
-  if (typeof content !== "string") throw new ImportError("OpenRouter: no content", `${task.label} didn't answer. Please try again.`);
+  if (typeof content !== "string") throw new ImportError(`OpenRouter: no content (finish: ${finish})`, `${task.label} didn't answer. Please try again.`);
   try {
     // Some models wrap JSON in a code fence despite structured output.
     return { json: JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, "")), citations };
   } catch {
-    throw new ImportError("OpenRouter: invalid JSON", `${task.label}'s answer didn't make sense. Please try again.`);
+    throw new ImportError(`OpenRouter: invalid JSON (finish: ${finish})`, `${task.label}'s answer didn't make sense. Please try again.`);
   }
 }
 

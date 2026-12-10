@@ -39,12 +39,15 @@ export async function scanReceiptPhoto(imageDataUrl: string): Promise<ReceiptDra
   return receiptFromModel(raw);
 }
 
-/** Fills in a typed bottle name (full name, style, usual size); null if the model doesn't know it. */
+/**
+ * Fills in a typed bottle name (full name, style, usual size); null if the model doesn't know it.
+ * maxTokens counts Gemini's thinking too: at 400 the answer came back empty or cut off.
+ */
 export async function autofillBottleName(name: string): Promise<BottleDraft | null> {
   const raw = await callModel(
     [{ type: "text", text: `Bottle name typed: ${JSON.stringify(name)}` }],
     AbortSignal.timeout(20_000),
-    { system: BOTTLE_NAME_SYSTEM, schemaName: "bottle_name", schema: BOTTLE_NAME_SCHEMA, label: "The AI helper", maxTokens: 400 }
+    { system: BOTTLE_NAME_SYSTEM, schemaName: "bottle_name", schema: BOTTLE_NAME_SCHEMA, label: "The AI helper", maxTokens: 2000 }
   );
   if (typeof raw !== "object" || raw === null) return null;
   return bottleFromModel({ ...raw, fillPercent: 100 });
