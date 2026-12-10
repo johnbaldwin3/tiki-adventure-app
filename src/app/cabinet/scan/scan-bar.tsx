@@ -19,6 +19,7 @@ import {
   type ScanState,
 } from "./actions";
 import { BarcodeCamera } from "./barcode-camera";
+import { BarcodeField } from "@/components/barcode-field";
 
 export interface CatalogGroup {
   family: string;
@@ -338,6 +339,13 @@ function BottleReview({
         </label>
         <SizeSelect id="sizeMl" name="sizeMl" value={size} onChange={setSize} />
       </div>
+      {barcode ? (
+        <p className="text-xs text-ink-faint">
+          Barcode {barcode} is saved with this bottle, so the next scan fills it in at once.
+        </p>
+      ) : (
+        <BarcodeField />
+      )}
       <div>
         <div className="flex items-baseline justify-between">
           <label htmlFor="fillPercent" className="text-sm font-semibold text-ink">
@@ -566,6 +574,8 @@ function BarcodeScan({
   const [typedCode, setTypedCode] = useState("");
   const [looking, setLooking] = useState<string | null>(null);
   const [result, setResult] = useState<BarcodeResult | null>(null);
+  // A barcode nobody knows: snap the bottle (the AI helper reads it), or type its name.
+  const [unknownWay, setUnknownWay] = useState<"photo" | "typed">("photo");
   const headingRef = useRef<HTMLHeadingElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
 
@@ -583,27 +593,59 @@ function BarcodeScan({
     else if (result) errorRef.current?.focus();
   }, [result]);
 
-  if (result && (result.status === "found" || result.status === "unknown")) {
-    const found = result.status === "found" && result.bottle;
+  if (result?.status === "unknown") {
     return (
       <section aria-labelledby="barcode-heading" className="flex flex-col gap-3">
         <h2 id="barcode-heading" ref={headingRef} tabIndex={-1} className="text-lg font-bold text-teal-deep">
-          {found ? "Check the bottle, then save" : "New barcode: type the bottle's name"}
+          {unknownWay === "typed" ? "New barcode: type the bottle's name" : "New barcode: snap the bottle"}
         </h2>
         <p className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
-          {found
-            ? SOURCE_NOTE[result.source ?? ""]
-            : "Nobody has scanned this one yet and the free databases don't know it. Type its name below; we'll remember this barcode for next time."}{" "}
+          {unknownWay === "typed"
+            ? "Type its name below. We'll save this barcode with the bottle, so the next scan fills in at once."
+            : "Nobody here has scanned this one yet and the free databases don't know it. Snap the label and the AI helper will work out what it is. We'll save this barcode with the bottle, so the next scan fills in at once."}{" "}
           <span className="text-xs text-ink-faint">Barcode {result.barcode}</span>
         </p>
+        {unknownWay === "typed" ? (
+          <BottleReview draft={TYPED_DRAFT} catalog={catalog} current={current} typed known={known} barcode={result.barcode} />
+        ) : (
+          <Scanner catalog={catalog} current={current} onRestart={onRestart} barcode={result.barcode} />
+        )}
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          <button
+            type="button"
+            onClick={() => setUnknownWay(unknownWay === "typed" ? "photo" : "typed")}
+            className="px-1 text-sm font-semibold text-teal underline underline-offset-2"
+          >
+            {unknownWay === "typed" ? "Snap a photo instead" : "Type its name instead"}
+          </button>
+          <button type="button" onClick={() => onRestart("barcode")} className="px-1 text-sm font-semibold text-teal underline underline-offset-2">
+            Scan another barcode
+          </button>
+          <Link href="/cabinet" className="px-1 text-sm font-semibold text-teal underline underline-offset-2">
+            Cancel
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  if (result?.status === "found" && result.bottle) {
+    return (
+      <section aria-labelledby="barcode-heading" className="flex flex-col gap-3">
+        <h2 id="barcode-heading" ref={headingRef} tabIndex={-1} className="text-lg font-bold text-teal-deep">
+          Check the bottle, then save
+        </h2>
+        <p className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
+          {SOURCE_NOTE[result.source ?? ""]} <span className="text-xs text-ink-faint">Barcode {result.barcode}</span>
+        </p>
         <BottleReview
-          draft={found ? result.bottle! : TYPED_DRAFT}
+          draft={result.bottle}
           catalog={catalog}
           current={current}
           typed
           known={known}
           barcode={result.barcode}
-          filledBy={found && result.bottle!.catalogId ? (result.source === "ours" ? "known" : "guess") : null}
+          filledBy={result.bottle.catalogId ? (result.source === "ours" ? "known" : "guess") : null}
         />
         <OtherWays mode="barcode" onRestart={onRestart} again="Scan another barcode" />
       </section>
@@ -678,13 +720,25 @@ function BarcodeScan({
       </form>
       <OtherWays mode="barcode" onRestart={onRestart} />
       <p className="text-xs text-ink-faint">
-        Bottles someone here has saved come up instantly. Others are looked up in Open Food Facts and UPCitemdb (free product databases).
+        Bottles someone here has saved come up instantly. Others are looked up in Open Food Facts and UPCitemdb (free product
+        databases, which know few spirits). If nobody knows it, snap the label and we&apos;ll remember the barcode for next time.
       </p>
     </section>
   );
 }
 
-function Scanner({ catalog, current, onRestart }: { catalog: CatalogGroup[]; current: CurrentBar; onRestart: (m: ScanMode) => void }) {
+function Scanner({
+  catalog,
+  current,
+  onRestart,
+  barcode,
+}: {
+  catalog: CatalogGroup[];
+  current: CurrentBar;
+  onRestart: (m: ScanMode) => void;
+  /** A scanned barcode nobody knew: the bottle in the photo is saved with it (bottles only, no receipts). */
+  barcode?: string;
+}) {
   const [state, action, pending] = useActionState<ScanState, FormData>(scanPhoto, {
     submission: 0,
     kind: "bottle",
@@ -733,15 +787,22 @@ function Scanner({ catalog, current, onRestart }: { catalog: CatalogGroup[]; cur
           // eslint-disable-next-line @next/next/no-img-element -- a local data: URL preview
           <img src={photo} alt="The photo being read" className="max-h-64 w-auto rounded-xl border border-teal/20" />
         )}
-        <BottleReview key={state.submission} draft={state.bottle} catalog={catalog} current={current} />
-        <div className="flex flex-wrap gap-4">
-          <button type="button" onClick={() => onRestart("photo")} className="px-1 text-sm font-semibold text-teal underline underline-offset-2">
-            Scan another photo
-          </button>
-          <Link href="/cabinet" className="px-1 text-sm font-semibold text-teal underline underline-offset-2">
-            Cancel
-          </Link>
-        </div>
+        <BottleReview key={state.submission} draft={state.bottle} catalog={catalog} current={current} barcode={barcode} />
+        {/* From a new barcode, its own links sit below. */}
+        {!barcode && (
+          <div className="flex flex-wrap gap-4">
+            <button
+              type="button"
+              onClick={() => onRestart("photo")}
+              className="px-1 text-sm font-semibold text-teal underline underline-offset-2"
+            >
+              Scan another photo
+            </button>
+            <Link href="/cabinet" className="px-1 text-sm font-semibold text-teal underline underline-offset-2">
+              Cancel
+            </Link>
+          </div>
+        )}
       </section>
     );
   }
@@ -773,31 +834,33 @@ function Scanner({ catalog, current, onRestart }: { catalog: CatalogGroup[]; cur
       <form onSubmit={submitWith(action)} className="flex flex-col gap-4 rounded-2xl bg-card p-4 shadow-sm">
         <input type="hidden" name="kind" value={kind} />
         <input type="hidden" name="image" value={photo} />
-        <fieldset>
-          <legend className="text-sm font-semibold text-ink">Photo of</legend>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {KINDS.map((k) => (
-              <label
-                key={k.value}
-                className="flex cursor-pointer items-center justify-center rounded-full border border-teal/30 px-3 py-2 text-sm font-semibold text-teal-deep has-checked:bg-teal-deep has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-teal"
-              >
-                <input
-                  type="radio"
-                  name="kind-choice"
-                  value={k.value}
-                  checked={kind === k.value}
-                  onChange={() => setKind(k.value)}
-                  className="sr-only"
-                />
-                {k.label}
-              </label>
-            ))}
-          </div>
-          <p className="mt-2 text-xs text-ink-faint">{KINDS.find((k) => k.value === kind)!.hint}</p>
-        </fieldset>
+        {!barcode && (
+          <fieldset>
+            <legend className="text-sm font-semibold text-ink">Photo of</legend>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {KINDS.map((k) => (
+                <label
+                  key={k.value}
+                  className="flex cursor-pointer items-center justify-center rounded-full border border-teal/30 px-3 py-2 text-sm font-semibold text-teal-deep has-checked:bg-teal-deep has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-teal"
+                >
+                  <input
+                    type="radio"
+                    name="kind-choice"
+                    value={k.value}
+                    checked={kind === k.value}
+                    onChange={() => setKind(k.value)}
+                    className="sr-only"
+                  />
+                  {k.label}
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-ink-faint">{KINDS.find((k) => k.value === kind)!.hint}</p>
+          </fieldset>
+        )}
         <div>
           <label htmlFor="scan-photo" className="text-sm font-semibold text-ink">
-            Photo
+            {barcode ? "Photo of the bottle's label" : "Photo"}
           </label>
           <input
             id="scan-photo"
@@ -845,22 +908,24 @@ function Scanner({ catalog, current, onRestart }: { catalog: CatalogGroup[]; cur
           {state.message}
         </p>
       )}
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={() => onRestart("barcode")}
-          className="w-fit px-1 text-sm font-semibold text-teal underline underline-offset-2"
-        >
-          <span aria-hidden="true">⚡ </span>Quicker: scan the bottle&apos;s barcode
-        </button>
-        <button
-          type="button"
-          onClick={() => onRestart("typed")}
-          className="w-fit px-1 text-sm font-semibold text-teal underline underline-offset-2"
-        >
-          <span aria-hidden="true">✍️ </span>No photo? Type the bottle in instead
-        </button>
-      </div>
+      {!barcode && (
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => onRestart("barcode")}
+            className="w-fit px-1 text-sm font-semibold text-teal underline underline-offset-2"
+          >
+            <span aria-hidden="true">⚡ </span>Quicker: scan the bottle&apos;s barcode
+          </button>
+          <button
+            type="button"
+            onClick={() => onRestart("typed")}
+            className="w-fit px-1 text-sm font-semibold text-teal underline underline-offset-2"
+          >
+            <span aria-hidden="true">✍️ </span>No photo? Type the bottle in instead
+          </button>
+        </div>
+      )}
       <p className="text-xs text-ink-faint">
         The photo is read by an AI model (via OpenRouter). Nothing is saved until you check it.
       </p>

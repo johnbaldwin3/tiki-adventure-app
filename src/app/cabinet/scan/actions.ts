@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSignedInUser } from "@/lib/auth/current-taster";
+import { getIngredient } from "@/lib/ingredients";
 import { isLow } from "@/lib/inventory";
 import { readBottleForm, readReceiptForm, type BottleDraft, type BottleSave, type ReceiptDraft, type RowProblem } from "@/lib/scan";
 import { ImportError } from "@/lib/server/recipe-ai";
@@ -106,11 +107,17 @@ export async function saveScannedBottle(prev: SaveScanState, formData: FormData)
   if (!taster) return { submission, message: "Only members can add to our bar.", problems: [] };
   const save = readBottleForm(formData);
   if (!save) return { submission, message: "Pick what it is and its size, then save.", problems: [] };
+  // A barcode (scanned, or typed in by hand) is optional, but a mistyped one is caught before saving.
+  const rawBarcode = String(formData.get("barcode") ?? "").trim();
+  const barcode = normalizeBarcode(rawBarcode);
+  if (rawBarcode && !barcode) {
+    return { submission, message: "That barcode isn't valid. Check the numbers under the bars, or clear it.", problems: [] };
+  }
   if (!(await saveBottles([save], taster.id))) return { submission, message: "Saving failed. Please try again.", problems: [] };
-  // Scanned? Remember the barcode, so the next scan of this bottle (by anyone) is instant.
-  const barcode = normalizeBarcode(formData.get("barcode"));
-  if (barcode && save.bottle) {
-    await rememberBarcode(barcode, { product: save.bottle, ingredientId: save.ingredientId, sizeMl: save.sizeMl }, taster.id);
+  // Remember the barcode, so the next scan of this bottle (by anyone) is instant -- no AI needed.
+  if (barcode) {
+    const product = save.bottle || getIngredient(save.ingredientId)?.name || "";
+    if (product) await rememberBarcode(barcode, { product, ingredientId: save.ingredientId, sizeMl: save.sizeMl }, taster.id);
   }
   redirect(`/cabinet/levels?levels=saved&id=${save.ingredientId}#level-${save.ingredientId}`);
 }

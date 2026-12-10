@@ -436,7 +436,10 @@ function handleBarcodes(req, res, url) {
   const taster = email ? accounts.get(email) : null;
   if (req.method === "GET") {
     const eq = (url.searchParams.get("barcode") ?? "").replace(/^eq\./, "");
-    const rows = taster ? [...bottleBarcodes.values()].filter((r) => !eq || r.barcode === eq) : [];
+    const style = (url.searchParams.get("ingredient_id") ?? "").replace(/^eq\./, "");
+    const rows = taster
+      ? [...bottleBarcodes.values()].filter((r) => (!eq || r.barcode === eq) && (!style || r.ingredient_id === style))
+      : [];
     sendJson(res, 200, rows.map((r) => project(r, url.searchParams.get("select"))));
     return true;
   }
@@ -450,6 +453,17 @@ function handleBarcodes(req, res, url) {
       res.writeHead(201);
       res.end();
     });
+    return true;
+  }
+  if (req.method === "DELETE") {
+    // Migration 0023: any member can take a barcode off (by barcode and style).
+    if (!taster) return sendJson(res, 403, { code: "42501", message: "permission denied" }), true;
+    const code = (url.searchParams.get("barcode") ?? "").replace(/^eq\./, "");
+    const style = (url.searchParams.get("ingredient_id") ?? "").replace(/^eq\./, "");
+    const row = bottleBarcodes.get(code);
+    if (row && (!style || row.ingredient_id === style)) bottleBarcodes.delete(code);
+    res.writeHead(204);
+    res.end();
     return true;
   }
   sendJson(res, 405, { message: "mock-supabase: unsupported bottle_barcodes method" });

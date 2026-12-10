@@ -9,6 +9,8 @@ import { BOTTLE_MAX_LENGTH } from "@/lib/cabinet";
 import { fetchBar } from "@/lib/cabinet-data";
 import { getIngredient, ingredientsByFamily } from "@/lib/ingredients";
 import { DEFAULT_SIZE, describeLeft, isLow, percentLeft, SIZE_CHOICES } from "@/lib/inventory";
+import { BarcodeField } from "@/components/barcode-field";
+import { barcodeForBottle } from "@/lib/server/barcode-lookup";
 import { removeBottle, saveBottle } from "../../inventory-actions";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +75,12 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
   const bottle = bar.cabinet.get(id) ?? "";
   const level = bar.inventory.get(id) ?? { sizeMl: null, remainingMl: null };
   const left = describeLeft(level);
+  // Its saved barcode, if any (shared by everyone; a bottle with no name is saved under its style's name).
+  const barcode = await barcodeForBottle(id, bottle || ingredient.name).catch((err) => {
+    unstable_rethrow(err);
+    console.error("bottle: failed to load barcode", err);
+    return null;
+  });
   const sizes = [...new Set([...SIZE_CHOICES, ...(level.sizeMl ? [level.sizeMl] : [])])].sort((a, b) => a - b);
   const takenStyle = sp.bottle === "taken" && typeof sp.style === "string" ? getIngredient(sp.style) : null;
   // Staples are assumed on hand, so they aren't offered as styles.
@@ -83,6 +91,11 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
       {sp.bottle === "error" && (
         <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
           Couldn&apos;t save that. Please try again.
+        </FocusMessage>
+      )}
+      {sp.bottle === "barcode" && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          That barcode isn&apos;t valid. Check the numbers under the bars (12 or 13 digits), or clear it.
         </FocusMessage>
       )}
       {sp.bottle === "percent" && (
@@ -108,6 +121,7 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
 
       <form action={saveBottle} className={`${card} flex flex-col gap-4`}>
         <input type="hidden" name="id" value={id} />
+        {barcode && <input type="hidden" name="oldBarcode" value={barcode} />}
         <div>
           <label htmlFor="style" className="text-xs font-semibold text-ink-soft">
             What it is
@@ -182,6 +196,14 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
             and we&apos;ll estimate it.
           </p>
         </div>
+        <BarcodeField
+          defaultValue={barcode ?? ""}
+          hint={
+            barcode
+              ? "Scanning this barcode fills this bottle in at once, for everyone. Change it if it's wrong, or clear it to take it off."
+              : "Optional. Add it so scanning this bottle next time fills everything in at once, for everyone, with no AI needed."
+          }
+        />
         <button type="submit" className="rounded-full bg-teal-deep px-4 py-3 text-base font-bold text-white shadow-sm">
           Save this bottle
         </button>

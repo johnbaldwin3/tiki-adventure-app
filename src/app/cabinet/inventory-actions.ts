@@ -14,6 +14,8 @@ import { withParam } from "@/lib/shopping";
 import { SLUG_PATTERN } from "@/lib/slug";
 import { MAX_SERVINGS } from "@/lib/amounts";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { normalizeBarcode } from "@/lib/barcode";
+import { forgetBarcode, rememberBarcode } from "@/lib/server/barcode-lookup";
 
 /**
  * Bar inventory actions: set a bottle's size and level, record "We made
@@ -82,6 +84,10 @@ export async function saveBottle(formData: FormData): Promise<void> {
   const left = parsePercentLeft(formData.get("percent"));
   if (!style || style.staple || size === null) redirect(withParam(page, "bottle", "error"));
   if (left === null) redirect(withParam(page, "bottle", "percent"));
+  const rawBarcode = String(formData.get("barcode") ?? "").trim();
+  const barcode = normalizeBarcode(rawBarcode);
+  if (rawBarcode && !barcode) redirect(withParam(page, "bottle", "barcode"));
+  const oldBarcode = normalizeBarcode(formData.get("oldBarcode"));
 
   const fields = {
     bottle: normalizeBottle(formData.get("bottle")),
@@ -116,6 +122,12 @@ export async function saveBottle(formData: FormData): Promise<void> {
     const { error: removeError } = await db.from("cabinet_items").delete().in("ingredient_id", [id]);
     if (removeError) console.error("saveBottle: move cleanup failed", removeError);
   }
+  // Its barcode (shared by everyone): kept in step with the bottle's name, style and size;
+  // a changed or cleared one comes off (best effort -- the bottle itself is saved).
+  if (barcode) {
+    await rememberBarcode(barcode, { product: fields.bottle || style.name, ingredientId: style.id, sizeMl: size }, taster.id);
+  }
+  if (oldBarcode && oldBarcode !== barcode) await forgetBarcode(oldBarcode, id);
   revalidatePath("/cabinet");
   revalidatePath("/shopping");
   redirect(withParam(withParam("/cabinet", "bottle", "saved"), "id", style.id));
