@@ -782,6 +782,8 @@ test("pick a drink: ready first, then near-misses, with filters and a random pic
 
   // Not tried yet + Anything.
   await page.getByRole("link", { name: "Anything", exact: true }).click();
+  // Wait for that page before the next tap, or it lands on the old page's link (base=gin kept).
+  await expect(page).toHaveURL(/\/pick$/);
   await page.getByRole("link", { name: "Not tried yet", exact: true }).first().click();
   await expect(page).toHaveURL(/\/pick\?show=untasted$/);
 
