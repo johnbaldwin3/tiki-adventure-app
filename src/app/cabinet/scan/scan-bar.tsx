@@ -250,6 +250,8 @@ function BottleReview({
   return (
     <form onSubmit={submitWith(action)} className="flex flex-col gap-4">
       {barcode && <input type="hidden" name="barcode" value={barcode} />}
+      {/* How this bottle came in, so "Add another bottle" after saving starts the same way. */}
+      <input type="hidden" name="via" value={barcode ? "barcode" : typed ? "typed" : "photo"} />
       <SaveMessage state={state} />
       <Warnings warnings={warnings} />
       <div>

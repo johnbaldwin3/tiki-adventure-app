@@ -119,7 +119,10 @@ export async function saveScannedBottle(prev: SaveScanState, formData: FormData)
     const product = save.bottle || getIngredient(save.ingredientId)?.name || "";
     if (product) await rememberBarcode(barcode, { product, ingredientId: save.ingredientId, sizeMl: save.sizeMl }, taster.id);
   }
-  redirect(`/cabinet/levels?levels=saved&id=${save.ingredientId}#level-${save.ingredientId}`);
+  // "via" lets the levels page offer "Add another bottle" the same way this one came in.
+  const via = String(formData.get("via") ?? "");
+  const again = via === "barcode" || via === "typed" || via === "photo" ? `&via=${via}` : "";
+  redirect(`/cabinet/levels?levels=saved&id=${save.ingredientId}${again}#level-${save.ingredientId}`);
 }
 
 export async function saveReceipt(prev: SaveScanState, formData: FormData): Promise<SaveScanState> {

@@ -15,6 +15,13 @@ export const metadata: Metadata = { title: "Bottle levels", robots: { index: fal
 
 const card = "rounded-2xl bg-card p-4 shadow-sm";
 
+// After adding a bottle: add the next one the same way, or another way.
+const ADD_WAYS = [
+  { via: "barcode", href: "/cabinet/scan?barcode=1", again: "Scan another barcode", other: "Scan a barcode" },
+  { via: "typed", href: "/cabinet/scan?type=1", again: "Type in another bottle", other: "Type it in" },
+  { via: "photo", href: "/cabinet/scan", again: "Snap another bottle", other: "Use a photo" },
+] as const;
+
 export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/levels">) {
   const sp = await searchParams;
   const user = await getSignedInUser();
@@ -44,6 +51,8 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
   const name = (id: string) => getIngredient(id)?.name ?? id;
   // The bottle just saved gets its message (and focus) in its own row.
   const savedId = typeof sp.id === "string" && getIngredient(sp.id) ? sp.id : null;
+  // Set when the bottle was just added (scan, barcode or typed), not when a level changed.
+  const addWay = ADD_WAYS.find((w) => w.via === sp.via) ?? null;
   const items = [...bar.cabinet.entries()].sort((a, b) => name(a[0]).localeCompare(name(b[0])));
 
   return (
@@ -99,6 +108,22 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
                     <FocusMessage role="status" className="rounded-xl border border-teal/30 px-3 py-1.5 text-xs text-teal-deep">
                       Saved {name(id)}.
                     </FocusMessage>
+                  )}
+                  {savedId === id && sp.levels === "saved" && addWay && (
+                    <nav aria-label="Add another bottle" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <Link
+                        href={addWay.href}
+                        className="rounded-full bg-teal-deep px-4 py-1.5 text-sm font-semibold text-white shadow-sm"
+                      >
+                        <span aria-hidden="true">＋ </span>Add another bottle
+                        <span className="sr-only"> ({addWay.again.toLowerCase()})</span>
+                      </Link>
+                      {ADD_WAYS.filter((w) => w !== addWay).map((w) => (
+                        <Link key={w.via} href={w.href} className="text-xs font-semibold text-teal underline underline-offset-2">
+                          {w.other}
+                        </Link>
+                      ))}
+                    </nav>
                   )}
                   {savedId === id && sp.levels === "error" && (
                     <FocusMessage role="alert" className="rounded-xl border border-coral/30 px-3 py-1.5 text-xs text-coral-deep">

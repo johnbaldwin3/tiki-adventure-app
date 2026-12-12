@@ -257,6 +257,8 @@ test("bottle levels, 'We made this' counting down (and undo), and running-low al
   await row("Navy rum").getByRole("button", { name: "½ full" }).click();
   await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=navy-rum#level-navy-rum$/);
   await expect(row("Navy rum").getByRole("status")).toHaveText("Saved Navy rum.");
+  // Changing a level is not adding a bottle: no "Add another bottle" there.
+  await expect(page.getByRole("navigation", { name: "Add another bottle" })).toHaveCount(0);
   await expect(row("Navy rum").getByRole("status")).toBeFocused();
   await expect(row("Navy rum")).toContainText("about 350 ml (11 3/4 fl oz) left");
 
@@ -365,7 +367,7 @@ test("scan a bottle (style, size, level) and a receipt into our bar", async ({ p
   await expect(page.getByText("Dark glass, so the level is a rough guess.")).toBeVisible();
   await axe();
   await page.getByRole("button", { name: "Save to our bar" }).click();
-  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=navy-rum#level-navy-rum$/);
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=navy-rum&via=photo#level-navy-rum$/);
   await expect(row("Navy rum")).toContainText("Pusser's Gunpowder Proof");
   await expect(row("Navy rum")).toContainText("about 420 ml");
 
@@ -425,9 +427,17 @@ test("type a bottle into our bar (no photo)", async ({ page }, testInfo) => {
   const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(r.violations).toEqual([]);
   await page.getByRole("button", { name: "Save to our bar" }).click();
-  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=overproof-aged-pot-rum#level-overproof-aged-pot-rum$/);
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=overproof-aged-pot-rum&via=typed#level-overproof-aged-pot-rum$/);
   await expect(row("Overproof aged pot-still rum")).toContainText("Smith & Cross Traditional Jamaica Rum");
   await expect(row("Overproof aged pot-still rum")).toContainText("about 750 ml");
+  // "Add another bottle" right there, the same way (typing), or another way.
+  const again = page.getByRole("navigation", { name: "Add another bottle" });
+  await expect(again.getByRole("link", { name: /Add another bottle/ })).toHaveAttribute("href", "/cabinet/scan?type=1");
+  await expect(again.getByRole("link", { name: "Scan a barcode" })).toBeVisible();
+  await expect(again.getByRole("link", { name: "Use a photo" })).toBeVisible();
+  await again.getByRole("link", { name: /Add another bottle/ }).click();
+  await expect(page).toHaveURL(/\/cabinet\/scan\?type=1$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Add a bottle");
 });
 
 test("quicker adds: suggestions and AI fill-in while typing, and barcodes remembered for next time", async ({ page }, testInfo) => {
@@ -541,8 +551,10 @@ test("quicker adds: suggestions and AI fill-in while typing, and barcodes rememb
   await page.getByLabel("Style in our catalog").selectOption("overproof-aged-pot-rum");
   await page.getByLabel("Bottle size").selectOption("1000");
   await page.getByRole("button", { name: "Save to our bar" }).click();
-  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=overproof-aged-pot-rum/);
-  await page.goto("/cabinet/scan?barcode=1");
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=overproof-aged-pot-rum&via=barcode/);
+  // "Add another bottle" goes straight back to the barcode scanner.
+  await page.getByRole("navigation", { name: "Add another bottle" }).getByRole("link", { name: /Add another bottle/ }).click();
+  await expect(page).toHaveURL(/\/cabinet\/scan\?barcode=1$/);
   await page.getByLabel("Or type the number under the bars").fill("4006040052302");
   await page.getByRole("button", { name: "Look up" }).click();
   await expect(page.getByLabel("Bottle", { exact: true })).toHaveValue("Wray & Nephew Overproof");
