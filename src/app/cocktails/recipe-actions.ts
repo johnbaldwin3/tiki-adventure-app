@@ -135,7 +135,10 @@ export async function saveRecipe(prev: SaveState, formData: FormData): Promise<S
   if (hasErrors(errors)) return back(errors);
 
   const db = await createSupabaseServerClient();
-  const row = toCocktailRow(draft);
+  // Only the creator's household sees the "my own creation" box (and RLS,
+  // migration 0025, refuses anyone else); when it wasn't shown, leave it be.
+  const { is_original, ...rest } = toCocktailRow(draft);
+  const row = formData.get("originalShown") === "1" ? { ...rest, is_original } : rest;
   let slug: string;
 
   if (editing) {

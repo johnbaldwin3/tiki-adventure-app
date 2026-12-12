@@ -21,6 +21,11 @@ interface Props {
   cancelHref: string;
   /** Collections to pick from; null if they couldn't load (then they're left alone on save). */
   collections?: { id: string; name: string }[] | null;
+  /**
+   * Offer "my own creation" (shared with every member). Off when editing
+   * someone else's recipe: only the creator's household may set it.
+   */
+  originalChoice?: boolean;
 }
 
 
@@ -39,7 +44,15 @@ function Err({ id, message }: { id: string; message?: string }) {
  * ingredient style from our catalog (so our bar, the shopping list and the
  * ingredient filter understand it).
  */
-export function RecipeForm({ initial, catalog, editSlug, warnings = [], cancelHref, collections = null }: Props) {
+export function RecipeForm({
+  initial,
+  catalog,
+  editSlug,
+  warnings = [],
+  cancelHref,
+  collections = null,
+  originalChoice = true,
+}: Props) {
   const [state, formAction, pending] = useActionState<SaveState, FormData>(saveRecipe, {
     submission: 0,
     draft: initial,
@@ -352,6 +365,25 @@ export function RecipeForm({ initial, catalog, editSlug, warnings = [], cancelHr
             ))}
           </div>
         </fieldset>
+      )}
+
+      {originalChoice && (
+        <label className="flex items-start gap-2 rounded-2xl border border-teal/20 bg-card p-3 text-sm text-ink shadow-sm">
+          <input type="hidden" name="originalShown" value="1" />
+          <input
+            type="checkbox"
+            name="isOriginal"
+            defaultChecked={d.isOriginal}
+            className="mt-0.5 size-5 shrink-0 accent-teal-deep"
+          />
+          <span>
+            <span className="font-semibold">This is my own creation</span>{" "}
+            <span className="text-ink-soft">
+              (shared with everyone in the app as an Original, credited to you; only your household can change it.
+              Leave this off for a recipe from a book, bar or website.)
+            </span>
+          </span>
+        </label>
       )}
 
       <label className="flex items-start gap-2 text-sm text-ink">

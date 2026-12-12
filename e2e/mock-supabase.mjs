@@ -130,6 +130,7 @@ const accounts = new Map([
   ["john@e2e.test", "taster-jb"],
   ["genny@e2e.test", "taster-gm"],
   ["fran@e2e.test", "taster-fr"],
+  ["sam@e2e.test", "taster-sa"], // a member nobody here is connected to
   ...PROJECTS.map((p) => [`newbie-${p}@e2e.test`, "taster-gm"]), // allowlisted, not yet signed up
   ...PROJECTS.map((p) => [`reset-${p}@e2e.test`, "taster-gm"]),
   ...PROJECTS.map((p) => [`refresh-${p}@e2e.test`, "taster-gm"]),
@@ -145,6 +146,7 @@ for (const email of [
   "john@e2e.test",
   "genny@e2e.test",
   "fran@e2e.test",
+  "sam@e2e.test",
   ...PROJECTS.map((p) => `reset-${p}@e2e.test`),
   ...PROJECTS.map((p) => `refresh-${p}@e2e.test`),
 ]) {
@@ -573,7 +575,7 @@ function handlePours(req, res, url) {
   return false;
 }
 
-const handleRecipeMocks = createRecipeMocks({ cocktails, tastings, accounts, bearerEmail, readBody, sendJson, project });
+const handleRecipeMocks = createRecipeMocks({ cocktails, tastings, tasters, accounts, bearerEmail, readBody, sendJson, project });
 const handleInviteMocks = createInviteMocks({ tasters, accounts, connections, users, bearerEmail, readBody, sendJson, project });
 const handleCollectionMocks = createCollectionMocks({ here, cocktails, accounts, bearerEmail, readBody, sendJson, project });
 
@@ -706,7 +708,8 @@ const server = http.createServer((req, res) => {
   const allowed = {
     tasters: (r) => visible.has(r.id),
     tastings: (r) => visible.has(r.taster_id),
-    cocktails: (r) => r.source !== "ours" || visible.has(r.added_by),
+    // Members' originals (migration 0025) are for every member.
+    cocktails: (r) => r.source !== "ours" || (r.is_original === true && visible.size > 0) || visible.has(r.added_by),
   }[match?.[1]];
   let result = allowed ? rows.filter(allowed) : rows.slice();
   for (const [key, value] of url.searchParams) {

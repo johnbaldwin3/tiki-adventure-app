@@ -18,7 +18,8 @@ export default async function NewRecipePage({ searchParams }: PageProps<"/cockta
     eyebrow: "Our recipes",
     title: "Add a recipe",
     icon: "📖",
-    intro: "From a photo of a book or card, a web page, or pasted text. You check it before it's saved.",
+    intro:
+      "From a photo of a book or card, a web page, or pasted text (you check it before it's saved), or share a drink you made up yourself.",
   };
   if (!user?.taster) {
     return (
@@ -56,6 +57,7 @@ export default async function NewRecipePage({ searchParams }: PageProps<"/cockta
         catalog={catalog}
         collections={collections?.map((c) => ({ id: c.id, name: c.name })) ?? null}
         defaultCollections={from ? [from.id] : []}
+        startOriginal={sp.original === "1"}
       />
     </PageShell>
   );

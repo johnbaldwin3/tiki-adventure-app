@@ -49,6 +49,7 @@ describe("parseListFilter", () => {
     expect(parseListFilter("tasted")).toBe("tasted");
     expect(parseListFilter("untasted")).toBe("untasted");
     expect(parseListFilter("all")).toBe("all");
+    expect(parseListFilter("originals")).toBe("originals");
   });
   it("falls back to 'all' for missing or unknown values", () => {
     expect(parseListFilter(undefined)).toBe("all");
@@ -68,6 +69,17 @@ describe("filterCocktails", () => {
   });
   it("'untasted' returns untried cocktails in Difford's order", () => {
     expect(filterCocktails(records, "untasted").map((r) => r.name)).toEqual(["A", "E"]);
+  });
+  it("'originals' returns only members' own creations, tried or not", () => {
+    const own = (name: string, tried: boolean): ListedCocktail => ({
+      ...make(name, 0, tried, null),
+      diffordsRank: null,
+      source: "ours",
+      isOriginal: true,
+    });
+    const mixed = [...records, own("Zed", false), { ...make("Ours", 0, false, null), diffordsRank: null, source: "ours" as const }, own("Moa", true)];
+    expect(filterCocktails(mixed, "originals").map((r) => r.name)).toEqual(["Moa", "Zed"]);
+    expect(listHref({ show: "originals", sort: "az" })).toBe("/?show=originals&sort=az");
   });
 });
 

@@ -2,6 +2,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { GENNY, JOHN, MOCK_URL, signIn, SIGNED_OUT } from "./auth";
 
+/** A member in a household nobody else here is connected to (e2e/mock-supabase.mjs). */
+const SAM = "sam@e2e.test";
+
 // Runs in its own Playwright project after the others (it changes the
 // list they count), one test after another. The AI recipe helper talks to
 // the mock's OpenRouter stand-in (canned answers; see e2e/mock-recipes.mjs).
@@ -280,4 +283,51 @@ test("edit and delete our recipe; Difford's recipes can't be edited", async ({ p
   await expect(page.getByRole("link", { name: "Edit or delete this recipe" })).toHaveCount(0);
   await page.goto("/cocktails/zombie/edit");
   await expect(page.getByText(/couldn.t find|not found/i).first()).toBeVisible();
+});
+
+test("a member's original: shared with everyone, credited, only the creator's household edits it", async ({ page }) => {
+  await signIn(page, JOHN, "/cocktails/new");
+  await page.getByRole("button", { name: "Share a drink you made up" }).click();
+  await expect(page.getByRole("heading", { name: "Your original" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /This is my own creation/ })).toBeChecked();
+  await page.getByLabel("Name").fill("Equal Parts Punch");
+  await page.getByLabel("Amount").first().fill("1");
+  await page.getByLabel("Unit").first().fill("fl oz");
+  await page.getByLabel("Ingredient", { exact: true }).first().fill("Aged Jamaican rum");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page).toHaveURL(/\/cocktails\/equal-parts-punch\?recipe=added$/);
+  await expect(page.getByRole("status")).toContainText("shared with every member");
+  await expect(page.getByText("✦ Original · by John")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Edit or delete this recipe" })).toBeVisible();
+
+  // The Originals filter on the list.
+  await page.goto("/");
+  await page.getByRole("link", { name: /^Originals 1$/ }).click();
+  await expect(page).toHaveURL(/\/\?show=originals$/);
+  const rows = page.getByRole("list", { name: "Cocktails" }).getByRole("listitem");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Equal Parts Punch");
+  await expect(rows.first()).toContainText("Original · by John");
+  await expectAccessible(page);
+
+  // Sam isn't connected to John, but sees the original, credited -- and can't edit it.
+  const ctx = await page.context().browser()!.newContext();
+  const sam = await ctx.newPage();
+  await signIn(sam, SAM, "/?show=originals");
+  await expect(sam.getByRole("list", { name: "Cocktails" }).getByRole("listitem")).toHaveCount(1);
+  await expect(sam.getByText("Original · by John")).toBeVisible();
+  await sam.goto("/cocktails/equal-parts-punch");
+  await expect(sam.getByText("✦ Original · by John")).toBeVisible();
+  await expect(sam.getByRole("link", { name: "Edit or delete this recipe" })).toHaveCount(0);
+  await sam.goto("/cocktails/equal-parts-punch/edit");
+  await expect(sam).toHaveURL(/\/cocktails\/equal-parts-punch$/);
+  await ctx.close();
+
+  // Genny (same household) can edit it and keep or drop the Original mark.
+  const gctx = await page.context().browser()!.newContext();
+  const genny = await gctx.newPage();
+  await signIn(genny, GENNY, "/cocktails/equal-parts-punch/edit");
+  await expect(genny.getByRole("checkbox", { name: /This is my own creation/ })).toBeChecked();
+  await gctx.close();
 });

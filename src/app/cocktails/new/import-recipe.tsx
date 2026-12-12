@@ -150,8 +150,11 @@ export function ImportRecipe({
   catalog,
   collections = null,
   defaultCollections = [],
+  startOriginal = false,
 }: {
   catalog: CatalogGroup[];
+  /** Came from "Share an original" (?original=1): open the blank form with "my own creation" ticked. */
+  startOriginal?: boolean;
   collections?: { id: string; name: string }[] | null;
   /** Ticked to start with (the collection "Add a recipe" was used from). */
   defaultCollections?: string[];
@@ -175,7 +178,8 @@ export function ImportRecipe({
   const [menuName, setMenuName] = useState<string>("");
   const [place, setPlace] = useState<string>("");
   const [web, setWeb] = useState(true);
-  const [manual, setManual] = useState(false);
+  // Typing it in: "plain", or "original" (a drink they made up, shared with everyone).
+  const [manual, setManual] = useState<"no" | "plain" | "original">(startOriginal ? "original" : "no");
 
   const messageRef = useRef<HTMLParagraphElement>(null);
   const reviewRef = useRef<HTMLHeadingElement>(null);
@@ -186,7 +190,11 @@ export function ImportRecipe({
   }, [state.submission, state.status]);
 
   const baseDraft =
-    state.status === "draft" ? state.draft : manual ? emptyDraft() : null;
+    state.status === "draft"
+      ? state.draft
+      : manual !== "no"
+        ? { ...emptyDraft(), isOriginal: manual === "original" }
+        : null;
   const draft = baseDraft ? { ...baseDraft, collections: defaultCollections } : null;
   const needs =
     kind === "photo" && !photo
@@ -206,8 +214,16 @@ export function ImportRecipe({
         >
           {state.status === "draft"
             ? "Check the recipe, then save"
-            : "New recipe"}
+            : manual === "original"
+              ? "Your original"
+              : "New recipe"}
         </h2>
+        {state.status !== "draft" && manual === "original" && (
+          <p className="text-sm text-ink-soft">
+            A drink you made up yourself. Once saved, everyone in the app can see it, rate it and make it, with your
+            name on it. Only your household can change it.
+          </p>
+        )}
         {state.status === "draft" &&
           (state.guess ? (
             <p className="text-sm text-ink-soft">
@@ -428,13 +444,22 @@ export function ImportRecipe({
         </p>
       )}
 
-      <button
-        type="button"
-        onClick={() => setManual(true)}
-        className="w-fit px-1 text-sm font-semibold text-teal underline underline-offset-2"
-      >
-        Or type it in yourself
-      </button>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        <button
+          type="button"
+          onClick={() => setManual("plain")}
+          className="w-fit px-1 text-sm font-semibold text-teal underline underline-offset-2"
+        >
+          Or type it in yourself
+        </button>
+        <button
+          type="button"
+          onClick={() => setManual("original")}
+          className="w-fit px-1 text-sm font-semibold text-teal underline underline-offset-2"
+        >
+          <span aria-hidden="true">✦ </span>Share a drink you made up
+        </button>
+      </div>
 
       <p className="text-xs text-ink-faint">
         The recipe helper uses an AI model (via OpenRouter) to read the photo,

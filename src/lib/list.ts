@@ -3,12 +3,13 @@ import { byListOrder } from "./order";
 import { hasIngredientOrGroup } from "./spirit-groups";
 import type { RankedTastingRecord } from "./tasting";
 
-export type ListFilter = "all" | "tasted" | "untasted";
+export type ListFilter = "all" | "tasted" | "untasted" | "originals";
 
 export const LIST_FILTERS: { value: ListFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "tasted", label: "Tasted" },
   { value: "untasted", label: "Not yet" },
+  { value: "originals", label: "Originals" },
 ];
 
 /**
@@ -17,7 +18,7 @@ export const LIST_FILTERS: { value: ListFilter; label: string }[] = [
  */
 export function parseListFilter(value: string | string[] | undefined): ListFilter {
   const v = Array.isArray(value) ? value[0] : value;
-  return v === "tasted" || v === "untasted" ? v : "all";
+  return v === "tasted" || v === "untasted" || v === "originals" ? v : "all";
 }
 
 export type ListSort = "ranked" | "az";
@@ -63,11 +64,15 @@ export type ListedCocktail = CocktailRecord & Pick<RankedTastingRecord, "avgRati
  *  - "tasted": only tried cocktails, best-rated first (our rank), with
  *    tried-but-unrated ones after, in Difford's order
  *  - "untasted": only untried cocktails, in Difford's order
+ *  - "originals": only members' own creations (shared with everyone), in list order
  *  - "all": everything, in list order (Difford's rank, then our recipes)
  */
 export function filterCocktails(records: ListedCocktail[], filter: ListFilter): ListedCocktail[] {
   const byDiffords = byListOrder;
 
+  if (filter === "originals") {
+    return records.filter((r) => r.isOriginal).sort(byDiffords);
+  }
   if (filter === "untasted") {
     return records.filter((r) => !r.tried).sort(byDiffords);
   }

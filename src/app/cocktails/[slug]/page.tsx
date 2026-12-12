@@ -96,7 +96,10 @@ function OurRecipeFooter({ cocktail, canEdit }: { cocktail: CocktailDetail; canE
   return (
     <div className="flex flex-col items-center gap-2 pt-2 text-center text-xs text-ink-faint">
       <p>
-        Added by us{cocktail.sourceNote ? ` — from ${cocktail.sourceNote}` : ""}
+        {cocktail.isOriginal
+          ? `An original by ${cocktail.creatorName ?? "a former member"}, shared with everyone in the app`
+          : "Added by us"}
+        {cocktail.sourceNote ? ` — from ${cocktail.sourceNote}` : ""}
         {host && cocktail.sourceUrl && (
           <>
             {cocktail.sourceNote ? " (" : " — from "}
@@ -332,7 +335,11 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
 
       {(recipe === "added" || recipe === "saved") && (
         <FocusMessage role="status" className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
-          {recipe === "added" ? "Recipe added to our list." : "Recipe saved."}
+          {recipe === "added"
+            ? cocktail.isOriginal
+              ? "Your original is saved and shared with every member, with your name on it."
+              : "Recipe added to our list."
+            : "Recipe saved."}
         </FocusMessage>
       )}
 
@@ -346,7 +353,9 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
           {tikiLook ? "🍹" : "🍸"}
         </span>
         <p className="relative text-xs font-semibold uppercase tracking-[0.2em] text-white/80">
-          {cocktail.source === "ours"
+          {cocktail.isOriginal
+            ? `✦ Original · by ${cocktail.creatorName ?? "a former member"}`
+            : cocktail.source === "ours"
             ? `Our recipe${cocktail.addedBy ? ` · added by ${cocktail.addedBy}` : ""}`
             : cocktail.source === "iba"
               ? (cocktail.sourceNote ?? "IBA official cocktail")
@@ -647,7 +656,7 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
       )}
 
       {cocktail.source === "ours" ? (
-        <OurRecipeFooter cocktail={cocktail} canEdit={!!user?.taster} />
+        <OurRecipeFooter cocktail={cocktail} canEdit={!!user?.taster && cocktail.canEdit} />
       ) : cocktail.source === "iba" ? (
         <p className="pt-2 text-center text-xs text-ink-faint">
           Recipe from the IBA official cocktail list (method in our own words) —{" "}

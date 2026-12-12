@@ -284,6 +284,22 @@ describe("mapRowsToCocktailDetail", () => {
     expect(gm.enteredBy).toBe("JB"); // John entered Genny's tasting
   });
 
+  it("credits an original and lets only the creator's household edit it", () => {
+    const original = { ...cocktailRow, diffords_rank: null, diffords_guide_url: null, source: "ours", is_original: true, added_by: "t-fr" };
+    // A friend's original: credited from the visible tasters, not editable here.
+    const friends = mapRowsToCocktailDetail(original, tasterRows, [], "h1");
+    expect([friends.isOriginal, friends.creatorName, friends.canEdit, friends.addedByHousehold]).toEqual([true, "Fran", false, false]);
+    // A stranger's original: the name comes from the member list.
+    const stranger = mapRowsToCocktailDetail({ ...original, added_by: "t-zz" }, tasterRows, [], "h1", new Map([["t-zz", "Zoe"]]));
+    expect([stranger.creatorName, stranger.canEdit]).toEqual(["Zoe", false]);
+    // Our own original (Genny's, viewed by her household): editable, and can be unmarked.
+    const ours = mapRowsToCocktailDetail({ ...original, added_by: "t-gm" }, tasterRows, [], "h1");
+    expect([ours.creatorName, ours.canEdit, ours.addedByHousehold]).toEqual(["Genny", true, true]);
+    // A friend's ordinary recipe isn't ours to edit either (0017); Difford's never.
+    expect(mapRowsToCocktailDetail({ ...original, is_original: false }, tasterRows, [], "h1").canEdit).toBe(false);
+    expect(mapRowsToCocktailDetail(cocktailRow, tasterRows, [], "h1").canEdit).toBe(false);
+  });
+
   it("includes a household member with no tastings row as untried and unrated", () => {
     const detail = mapRowsToCocktailDetail(cocktailRow, tasterRows, [], "h1");
     expect(detail.tasters).toHaveLength(2);
@@ -335,5 +351,21 @@ describe("our own recipes", () => {
     expect(records.map((r) => r.name)).toEqual(["Mai Tai", "Alpha", "Zeta"]);
     expect(records[0].source).toBe("diffords");
     expect(records[1]).toMatchObject({ source: "ours", diffordsRank: null, ingredientIds: ["navy-rum"] });
+  });
+});
+
+describe("originals in the list", () => {
+  it("marks members' originals and credits them by name", () => {
+    const row = { id: "o1", name: "Moa Moa", slug: "moa-moa", diffords_rank: null, diffords_guide_url: null, primary_spirits: [], source: "ours" };
+    const [original, plain] = mapRowsToCocktailRecords(
+      [
+        { ...row, is_original: true, added_by: "t-zz" },
+        { ...row, id: "o2", name: "Zz Ours", slug: "zz-ours", is_original: false, added_by: "t-zz" },
+      ],
+      [],
+      { memberNames: new Map([["t-zz", "Zoe"]]) }
+    );
+    expect([original.isOriginal, original.creatorName]).toEqual([true, "Zoe"]);
+    expect([plain.isOriginal, plain.creatorName]).toEqual([false, null]);
   });
 });

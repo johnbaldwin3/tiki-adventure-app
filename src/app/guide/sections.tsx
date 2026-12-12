@@ -45,7 +45,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     tips: [
       <>Pick a collection at the top: {b("Tiki")}, {b("Classics")}, {b("Prohibition")} or {b("All drinks")}.</>,
       <>Search by name, spirit or ingredient. Partial words work (&quot;pina&quot;, &quot;jamaican falernum&quot;).</>,
-      <>{b("All / Tasted / Not yet")} shows everything, only what we&apos;ve tried, or what&apos;s left to try.</>,
+      <>{b("All / Tasted / Not yet / Originals")} shows everything, only what we&apos;ve tried, what&apos;s left to try, or drinks members made up themselves.</>,
       <>Filter by ingredients (&quot;drinks with lime and falernum&quot;, or &quot;Any rum&quot;), leave out what you&apos;re out of (&quot;No lime&quot;), and filter by style tags like Sour, Spirit-forward, Smoky or Fruity.</>,
       <>Tap a drink for its recipe. The back link takes you to the same spot in the list, filters and all.</>,
       <>Every filtered list is its own link, so you can send one to a friend.</>,
@@ -148,6 +148,19 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>Saw something good at a bar? {b("From a menu")}: type the ingredients and it works out likely amounts. Those recipes carry a {b("Best guess")} badge until you&apos;ve made and tweaked them.</>,
       <>Nothing is saved until you check it and tap save. The helper can get things wrong, so give it a quick look.</>,
     ],
+  },
+  {
+    id: "originals",
+    icon: "✦",
+    title: "Sharing your own creations",
+    summary: "Made up a drink? Share it with everyone in the app, with your name on it.",
+    tips: [
+      <>On {b("Add a recipe")}, tap {b("Share a drink you made up")}, or tick {b("This is my own creation")} on any recipe you add.</>,
+      <>Originals show up for every member (other recipes stay with your bar and friends), marked {b("Original · by")} you. Find them all under {b("Originals")} on the home page.</>,
+      <>Others can rate, make and shop for your original; only your household can change it, and only you can delete it.</>,
+      <>Copied a recipe from a book, bar or website? Leave the box off: those stay private.</>,
+    ],
+    link: { href: "/?show=originals", label: "See the originals" },
   },
   {
     id: "tweak",

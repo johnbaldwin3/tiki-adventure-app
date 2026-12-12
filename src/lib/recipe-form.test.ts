@@ -8,6 +8,10 @@ function fd(entries: Record<string, string>) {
 }
 
 describe("readRecipeForm", () => {
+  it("reads the 'my own creation' box", () => {
+    expect(readRecipeForm(fd({ name: "X", isOriginal: "on" })).isOriginal).toBe(true);
+    expect(readRecipeForm(fd({ name: "X" })).isOriginal).toBe(false);
+  });
   it("reads rows in order, drops blank ones, trims and caps everything", () => {
     const d = readRecipeForm(
       fd({
@@ -108,5 +112,7 @@ describe("best guess flag", () => {
     expect(emptyDraft().isGuess).toBe(false);
     expect(toCocktailRow({ ...emptyDraft(), name: "X", isGuess: true }).is_guess).toBe(true);
     expect(toCocktailRow({ ...emptyDraft(), name: "X" }).is_guess).toBe(false);
+    expect(toCocktailRow({ ...emptyDraft(), name: "X", isOriginal: true }).is_original).toBe(true);
+    expect(toCocktailRow({ ...emptyDraft(), name: "X" }).is_original).toBe(false);
   });
 });
