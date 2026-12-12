@@ -8,7 +8,7 @@ import { fetchCocktailBySlug } from "@/lib/cocktails-data";
 import { getIngredient } from "@/lib/ingredients";
 import type { DrinkVersions } from "@/lib/versions";
 import { fetchCocktailVersions } from "@/lib/versions-data";
-import { DEFAULT_SIZE, parseLevel, parsePercentLeft, parseSize, pourLines } from "@/lib/inventory";
+import { DEFAULT_SIZE, openNextBottle, parseLevel, parsePercentLeft, parseSize, parseSpares, pourLines } from "@/lib/inventory";
 import { normalizeBottle } from "@/lib/cabinet";
 import { withParam } from "@/lib/shopping";
 import { SLUG_PATTERN } from "@/lib/slug";
@@ -67,6 +67,58 @@ export async function setBottleLevel(formData: FormData): Promise<void> {
 }
 
 /**
+ * "Open the next bottle": one sealed spare becomes the open bottle (full,
+ * same size) and the spares count goes down by one. The form sends the
+ * spares count it showed, and the update only applies while that's still
+ * the count, so a double tap (or both of us tapping) opens one bottle, not two.
+ */
+export async function openSpare(formData: FormData): Promise<void> {
+  const returnTo = safeNextPath(String(formData.get("returnTo") ?? "/cabinet"));
+  const id = String(formData.get("id") ?? "");
+  const anchor = String(formData.get("anchor") ?? "");
+  const back = (status: string) => {
+    const url = withParam(withParam(returnTo, "spare", status), "id", id);
+    return /^[a-z0-9-]{1,80}$/.test(anchor) ? `${url}#${anchor}` : url;
+  };
+  if (!getIngredient(id)) redirect(withParam(returnTo, "spare", "error"));
+  const taster = await requireTaster(returnTo);
+  if (!taster) redirect(back("error"));
+  const expected = parseSpares(formData.get("spares"));
+  if (expected === null || expected === 0) redirect(back("gone"));
+
+  const db = await createSupabaseServerClient();
+  const { data: row, error: readError } = await db
+    .from("cabinet_items")
+    .select("size_ml, remaining_ml, spares")
+    .eq("ingredient_id", id)
+    .maybeSingle();
+  if (readError || !row) {
+    console.error("openSpare: read failed", readError);
+    redirect(back("error"));
+  }
+  const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+  const current = num(row.spares) ?? 0;
+  if (current !== expected) redirect(back("gone"));
+  const next = openNextBottle({ sizeMl: num(row.size_ml), remainingMl: num(row.remaining_ml), spares: current });
+  if (!next) redirect(back("gone"));
+  const { data, error } = await db
+    .from("cabinet_items")
+    .update({ spares: next.spares, remaining_ml: next.remainingMl, updated_by: taster.id })
+    .eq("ingredient_id", id)
+    .eq("spares", expected)
+    .select("ingredient_id");
+  if (error) {
+    console.error("openSpare failed", error);
+    redirect(back("error"));
+  }
+  if (!data || data.length === 0) redirect(back("gone"));
+  revalidatePath("/cabinet");
+  revalidatePath("/shopping");
+  revalidatePath("/");
+  redirect(back("opened"));
+}
+
+/**
  * Saves one bottle from its edit page: what it is (its style), which
  * bottle, its size, and how much is left (a typed percent; blank stops
  * tracking). Changing the style moves the bottle to the new style's row;
@@ -94,6 +146,8 @@ export async function saveBottle(formData: FormData): Promise<void> {
   const left = parsePercentLeft(formData.get("percent"));
   if (!style || style.staple || size === null) redirect(withParam(page, "bottle", "error"));
   if (left === null) redirect(withParam(page, "bottle", "percent"));
+  const spares = parseSpares(formData.get("spares"));
+  if (spares === null) redirect(withParam(page, "bottle", "spares"));
   const rawBarcode = String(formData.get("barcode") ?? "").trim();
   const barcode = normalizeBarcode(rawBarcode);
   if (rawBarcode && !barcode) redirect(withParam(page, "bottle", "barcode"));
@@ -103,6 +157,7 @@ export async function saveBottle(formData: FormData): Promise<void> {
     bottle: normalizeBottle(formData.get("bottle")),
     size_ml: size,
     remaining_ml: left === "untracked" ? null : Math.round(size * left * 10) / 10,
+    spares,
     updated_by: taster.id,
   };
   const db = await createSupabaseServerClient();

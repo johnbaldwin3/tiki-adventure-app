@@ -6,6 +6,7 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { safeNextPath } from "@/lib/auth/validate";
 import { getIngredient } from "@/lib/ingredients";
 import { withParam } from "@/lib/shopping";
+import { MAX_SPARES } from "@/lib/inventory";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 /**
@@ -78,7 +79,7 @@ export async function removeFromShopping(formData: FormData): Promise<void> {
   done(returnTo, "removed");
 }
 
-/** "Got it": into the bar (keeping any bottle already noted there; a tracked bottle is refilled), off the list. */
+/** "Got it": into the bar (keeping any bottle already noted there; a tracked bottle gets a spare, or is refilled if it was empty), off the list. */
 export async function boughtShoppingItem(formData: FormData): Promise<void> {
   const returnTo = safeNextPath(String(formData.get("returnTo") ?? "/shopping"));
   const taster = await requireTaster(returnTo);
@@ -95,19 +96,26 @@ export async function boughtShoppingItem(formData: FormData): Promise<void> {
     console.error("boughtShoppingItem: cabinet add failed", addError);
     redirect(withParam(returnTo, "shopping", "error"));
   }
-  // A new bottle of something we track: refill its level.
+  // A new bottle of something we track: if the open bottle is finished it
+  // becomes the open one (full); if there's still some left, it waits as a spare.
   const { data: tracked } = await db
     .from("cabinet_items")
-    .select("ingredient_id, size_ml, remaining_ml")
+    .select("ingredient_id, size_ml, remaining_ml, spares")
     .in("ingredient_id", ids)
     .not("remaining_ml", "is", null)
     .not("size_ml", "is", null);
-  for (const row of ((tracked ?? []) as { ingredient_id: string; size_ml: number | string | null; remaining_ml: unknown }[]).filter(
-    (r) => ids.includes(r.ingredient_id) && r.size_ml != null && r.remaining_ml != null
-  )) {
+  for (const row of (
+    (tracked ?? []) as { ingredient_id: string; size_ml: number | string | null; remaining_ml: unknown; spares?: number | string | null }[]
+  ).filter((r) => ids.includes(r.ingredient_id) && r.size_ml != null && r.remaining_ml != null)) {
+    const spares = Number(row.spares ?? 0) || 0;
+    const finished = Number(row.remaining_ml) <= 0;
     const { error } = await db
       .from("cabinet_items")
-      .update({ remaining_ml: Number(row.size_ml), updated_by: taster.id })
+      .update(
+        finished || spares >= MAX_SPARES
+          ? { remaining_ml: Number(row.size_ml), updated_by: taster.id }
+          : { spares: spares + 1, updated_by: taster.id }
+      )
       .eq("ingredient_id", row.ingredient_id);
     if (error) console.error("boughtShoppingItem: refill failed", error);
   }

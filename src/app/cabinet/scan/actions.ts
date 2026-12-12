@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { getIngredient } from "@/lib/ingredients";
 import { isLow } from "@/lib/inventory";
-import { readBottleForm, readReceiptForm, type BottleDraft, type BottleSave, type ReceiptDraft, type RowProblem } from "@/lib/scan";
+import { planBottleSaves, readBottleForm, readReceiptForm, type BottleDraft, type BottleSave, type ReceiptDraft, type RowProblem } from "@/lib/scan";
 import { ImportError } from "@/lib/server/recipe-ai";
 import { normalizeBarcode } from "@/lib/barcode";
 import { lookupBarcode, rememberBarcode, type BarcodeSource } from "@/lib/server/barcode-lookup";
@@ -76,23 +76,48 @@ export interface SaveScanState {
 
 async function saveBottles(saves: BottleSave[], tasterId: string): Promise<boolean> {
   const db = await createSupabaseServerClient();
-  const { error } = await db.from("cabinet_items").upsert(
-    saves.map((s) => ({
-      ingredient_id: s.ingredientId,
-      bottle: s.bottle,
-      size_ml: s.sizeMl,
-      remaining_ml: s.remainingMl,
-      updated_by: tasterId,
-    })),
-    { onConflict: "household_id,ingredient_id" }
-  );
-  if (error) {
-    console.error("scan save failed", error);
+  // What we have now (and its spares), so a bottle of something already on the shelf can be added as a spare.
+  const { data: rows, error: readError } = await db
+    .from("cabinet_items")
+    .select("ingredient_id, spares")
+    .in("ingredient_id", saves.map((s) => s.ingredientId));
+  if (readError) {
+    console.error("scan save: read failed", readError);
     return false;
+  }
+  const have = new Map(
+    ((rows ?? []) as { ingredient_id: string; spares: number | string | null }[]).map((r) => [r.ingredient_id, Number(r.spares ?? 0) || 0])
+  );
+  const plan = planBottleSaves(saves, have);
+  if (plan.upserts.length > 0) {
+    const { error } = await db.from("cabinet_items").upsert(
+      plan.upserts.map((u) => ({ ...u, updated_by: tasterId })),
+      { onConflict: "household_id,ingredient_id" }
+    );
+    if (error) {
+      console.error("scan save failed", error);
+      return false;
+    }
+  }
+  for (const add of plan.spareAdds) {
+    // Only while the count is still what we read (so two saves at once can't lose a bottle).
+    const { data, error } = await db
+      .from("cabinet_items")
+      .update({ spares: add.to, updated_by: tasterId })
+      .eq("ingredient_id", add.ingredientId)
+      .eq("spares", add.from)
+      .select("ingredient_id");
+    if (error || !data || data.length === 0) {
+      console.error("scan save: adding a spare failed", error);
+      return false;
+    }
   }
   // In the bar now: off the shopping list (best effort) -- unless it's
   // running low, then it stays there to restock.
-  const stocked = saves.filter((s) => !isLow({ sizeMl: s.sizeMl, remainingMl: s.remainingMl })).map((s) => s.ingredientId);
+  const spared = new Set(plan.spareAdds.map((a) => a.ingredientId));
+  const stocked = saves
+    .filter((s) => spared.has(s.ingredientId) || s.count > 1 || !isLow({ sizeMl: s.sizeMl, remainingMl: s.remainingMl }))
+    .map((s) => s.ingredientId);
   if (stocked.length > 0) {
     const { error: listError } = await db.from("shopping_items").delete().in("ingredient_id", stocked);
     if (listError) console.error("scan: shopping list tidy-up failed", listError);

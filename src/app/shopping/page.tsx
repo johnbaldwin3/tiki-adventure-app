@@ -15,7 +15,7 @@ import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
 import { getIngredient } from "@/lib/ingredients";
 import { summarizeShopping } from "@/lib/shopping";
-import { describeLeft, isLow } from "@/lib/inventory";
+import { describeLeft, needsRestock } from "@/lib/inventory";
 import { totalWineSearchUrl, WINEXPRESS } from "@/lib/stores";
 import { boughtShoppingItem, removeFromShopping } from "./actions";
 
@@ -121,7 +121,7 @@ export default async function ShoppingPage({
       return null;
     })
   )?.inventory;
-  const low = new Set([...(inventory ?? new Map()).entries()].filter(([, l]) => isLow(l)).map(([id]) => id));
+  const low = new Set([...(inventory ?? new Map()).entries()].filter(([, l]) => needsRestock(l)).map(([id]) => id));
   const summary = summarizeShopping(records, have, list, low);
   const suggestions = summarizeCabinet(records, have)
     .buyNext.filter((b) => !list!.has(b.ingredientId))

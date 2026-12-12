@@ -2,7 +2,7 @@ import Link from "next/link";
 import { madeThis, undoPour } from "@/app/cabinet/inventory-actions";
 import type { Inventory, PourRecord } from "@/lib/cabinet-data";
 import { getIngredient } from "@/lib/ingredients";
-import { describeLeft, isLow, type PourLine } from "@/lib/inventory";
+import { describeLeft, isLow, sparesOf, type PourLine } from "@/lib/inventory";
 import { FocusMessage } from "./focus-message";
 import { SubmitButton } from "./submit-button";
 
@@ -97,7 +97,8 @@ export function MadeThis({
                   const level = inventory.get(l.ingredientId) ?? { sizeMl: null, remainingMl: null };
                   const ranOut = l.takenMl < l.ml ? " (it ran out)" : "";
                   const left = describeLeft(level);
-                  return `${name(l.ingredientId)}: −${ml(l.takenMl)}${ranOut}${left ? `, ${left}` : ""}${isLow(level) ? " (running low)" : ""}`;
+                  const low = isLow(level) ? (sparesOf(level) > 0 ? " (running low, but a spare is ready to open in our bar)" : " (running low)") : "";
+                  return `${name(l.ingredientId)}: −${ml(l.takenMl)}${ranOut}${left ? `, ${left}` : ""}${low}`;
                 })
                 .join(". ")}
               .

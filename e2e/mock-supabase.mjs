@@ -329,7 +329,7 @@ const tables = { cocktails, tasters, tastings };
 // tasters, and the owner column must be the signed-in taster -- mirroring
 // RLS. Upserts honour Prefer: resolution=ignore-duplicates like PostgREST.
 const shared = {
-  cabinet_items: { rows: new Map(), owner: "updated_by", columns: ["bottle", "size_ml", "remaining_ml", "rum_category", "rum_category_basis"] },
+  cabinet_items: { rows: new Map(), owner: "updated_by", columns: ["bottle", "size_ml", "remaining_ml", "spares", "rum_category", "rum_category_basis"], defaults: { spares: 0 } },
   shopping_items: { rows: new Map(), owner: "added_by", columns: [] },
 };
 
@@ -338,7 +338,16 @@ function handleShared(name, req, res, url) {
   const email = bearerEmail(req);
   const taster = email ? accounts.get(email) : null;
   if (req.method === "GET") {
-    sendJson(res, 200, taster ? [...table.rows.values()].map((r) => project(r, url.searchParams.get("select"))) : []);
+    // Filters the app uses: ingredient_id=eq.<id> or in.(a,b).
+    const f = url.searchParams.get("ingredient_id") ?? "";
+    const want = f.startsWith("eq.") ? [f.slice(3)] : f.startsWith("in.(") ? f.slice(4, -1).split(",").map((x) => x.replace(/^"|"$/g, "")) : null;
+    const rows = [...table.rows.values()].filter((r) => !want || want.includes(r.ingredient_id));
+    const single = /vnd\.pgrst\.object/.test(req.headers.accept ?? "");
+    if (single) {
+      if (!taster || rows.length === 0) return sendJson(res, 406, { code: "PGRST116", message: "no rows" });
+      return sendJson(res, 200, project(rows[0], url.searchParams.get("select")));
+    }
+    sendJson(res, 200, taster ? rows.map((r) => project(r, url.searchParams.get("select"))) : []);
     return;
   }
   if (!taster) {
@@ -367,9 +376,9 @@ function handleShared(name, req, res, url) {
         const existing = table.rows.get(r.ingredient_id);
         if (ignoreDuplicates && existing) continue;
         // Like PostgREST: an upsert updates only the columns it was sent.
-        const row = existing ?? { ingredient_id: r.ingredient_id, ...Object.fromEntries(table.columns.map((c) => [c, null])) };
+        const row = existing ?? { ingredient_id: r.ingredient_id, ...Object.fromEntries(table.columns.map((c) => [c, table.defaults?.[c] ?? null])) };
         row[table.owner] = r[table.owner];
-        for (const c of table.columns) if (c in r) row[c] = r[c] ?? null;
+        for (const c of table.columns) if (c in r) row[c] = r[c] ?? table.defaults?.[c] ?? null;
         table.rows.set(r.ingredient_id, row);
       }
       res.writeHead(201);
@@ -385,7 +394,10 @@ function handleShared(name, req, res, url) {
         sendJson(res, 403, { code: "42501", message: `new row violates row-level security policy for table "${name}"` });
         return;
       }
-      const row = table.rows.get(id);
+      let row = table.rows.get(id);
+      // Optional guard: ... and spares = eq.<n> (opening a spare only once).
+      const sparesEq = url.searchParams.get("spares");
+      if (row && sparesEq !== null && String(row.spares ?? 0) !== sparesEq.replace(/^eq\./, "")) row = undefined;
       if (row) for (const c of [...table.columns, table.owner]) if (c in patch) row[c] = patch[c];
       sendJson(res, 200, row ? [project(row, url.searchParams.get("select"))] : []);
     });

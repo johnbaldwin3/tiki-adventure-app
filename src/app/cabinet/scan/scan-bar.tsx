@@ -27,17 +27,51 @@ export interface CatalogGroup {
   items: { id: string; name: string; brands: string[] }[];
 }
 
-/** What's in our bar now, per style: shown so a save that replaces it is no surprise. */
-export type CurrentBar = Record<string, { bottle: string | null; left: string | null }>;
+/** What's in our bar now, per style: so a bottle of something we have can go in as a spare (or replace it). */
+export type CurrentBar = Record<string, { bottle: string | null; left: string | null; spares: number }>;
 
-function Replaces({ current, id }: { current: CurrentBar; id: string }) {
+const describeNow = (now: CurrentBar[string]) =>
+  `${now.bottle ? `: ${now.bottle}` : ""}${now.left ? ` (${now.left})` : ""}${now.spares > 0 ? `, plus ${now.spares} ${now.spares === 1 ? "spare" : "spares"}` : ""}`;
+
+type SaveMode = "spare" | "replace";
+
+/** We already have this style: add the bottle as a sealed spare, or make it the open bottle? */
+function AlreadyHave({
+  current,
+  id,
+  name,
+  mode,
+  onChange,
+}: {
+  current: CurrentBar;
+  id: string;
+  /** The radio group's form field name. */
+  name: string;
+  mode?: SaveMode;
+  onChange?: (m: SaveMode) => void;
+}) {
   const now = id ? current[id] : undefined;
   if (!now) return null;
+  const choices: { value: SaveMode; label: string }[] = [
+    { value: "spare", label: "Add as a spare (sealed, for when ours runs out)" },
+    { value: "replace", label: "Replace the one we have (this becomes the open bottle)" },
+  ];
   return (
-    <p className="text-xs text-ink-soft">
-      Replaces what&apos;s in our bar for this style{now.bottle ? `: ${now.bottle}` : ""}
-      {now.left ? ` (${now.left})` : ""}.
-    </p>
+    <fieldset className="mt-2 rounded-xl border border-teal/30 p-2">
+      <legend className="px-1 text-xs font-semibold text-ink">We already have this{describeNow(now)}.</legend>
+      {choices.map((c) => (
+        <label key={c.value} className="flex items-start gap-2 py-1 text-sm text-ink">
+          <input
+            type="radio"
+            name={name}
+            value={c.value}
+            {...(onChange ? { checked: mode === c.value, onChange: () => onChange(c.value) } : { defaultChecked: c.value === "spare" })}
+            className="mt-0.5 h-4 w-4 accent-teal-deep"
+          />
+          {c.label}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 
@@ -195,6 +229,7 @@ function BottleReview({
 }) {
   const [state, action, pending] = useActionState<SaveScanState, FormData>(saveScannedBottle, { submission: 0, message: null, problems: [] });
   const [pct, setPct] = useState(draft.fillPercent);
+  const [mode, setMode] = useState<SaveMode>("spare");
   const [product, setProduct] = useState(draft.product);
   const [style, setStyle] = useState(draft.catalogId);
   const [size, setSize] = useState<number | null>(draft.sizeMl);
@@ -248,6 +283,8 @@ function BottleReview({
       setAi({ pending: false, message: res.message, triedFor: name });
     }
   };
+  // A bottle of something we already have, going in as a sealed spare.
+  const asSpare = !!style && !!current[style] && mode === "spare";
   const canAskAi = typed && product.trim().length >= 3 && ai.triedFor !== product.trim() && (!style || !size);
 
   return (
@@ -360,7 +397,7 @@ function BottleReview({
         {!makingStyle && typed && !style && (
           <p className="text-xs text-ink-faint">Pick its style, or make a new one if nothing fits. The bottle name is saved as you typed it.</p>
         )}
-        {!makingStyle && <Replaces current={current} id={style} />}
+        {!makingStyle && <AlreadyHave current={current} id={style} name="mode" mode={mode} onChange={setMode} />}
       </div>
       <div>
         <label htmlFor="sizeMl" className="text-sm font-semibold text-ink">
@@ -375,34 +412,41 @@ function BottleReview({
       ) : (
         <BarcodeField />
       )}
-      <div>
-        <div className="flex items-baseline justify-between">
-          <label htmlFor="fillPercent" className="text-sm font-semibold text-ink">
-            How full
-          </label>
-          <output htmlFor="fillPercent" aria-hidden="true" className="text-sm font-semibold text-teal-deep">
-            {pct}%
-          </output>
+      {asSpare ? (
+        <>
+          <input type="hidden" name="fillPercent" value={100} />
+          <p className="text-xs text-ink-faint">A spare is sealed and full. Our open bottle keeps its level and name.</p>
+        </>
+      ) : (
+        <div>
+          <div className="flex items-baseline justify-between">
+            <label htmlFor="fillPercent" className="text-sm font-semibold text-ink">
+              How full
+            </label>
+            <output htmlFor="fillPercent" aria-hidden="true" className="text-sm font-semibold text-teal-deep">
+              {pct}%
+            </output>
+          </div>
+          <input
+            id="fillPercent"
+            name="fillPercent"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={pct}
+            onChange={(e) => setPct(Number(e.target.value))}
+            aria-valuetext={`${pct}% full`}
+            aria-describedby="fill-hint"
+            className="mt-2 w-full accent-teal-deep"
+          />
+          <p id="fill-hint" className="text-xs text-ink-faint">
+            {typed ? "A new bottle is full. Slide it down if it's been opened." : "Estimated from the photo — adjust if it looks off."}
+          </p>
         </div>
-        <input
-          id="fillPercent"
-          name="fillPercent"
-          type="range"
-          min={0}
-          max={100}
-          step={5}
-          value={pct}
-          onChange={(e) => setPct(Number(e.target.value))}
-          aria-valuetext={`${pct}% full`}
-          aria-describedby="fill-hint"
-          className="mt-2 w-full accent-teal-deep"
-        />
-        <p id="fill-hint" className="text-xs text-ink-faint">
-          {typed ? "A new bottle is full. Slide it down if it's been opened." : "Estimated from the photo — adjust if it looks off."}
-        </p>
-      </div>
+      )}
       <button type="submit" disabled={pending} className="rounded-full bg-teal-deep px-4 py-3 text-base font-bold text-white shadow-sm disabled:opacity-70">
-        {pending ? "Saving…" : "Save to our bar"}
+        {pending ? "Saving…" : asSpare ? "Add the spare to our bar" : "Save to our bar"}
       </button>
     </form>
   );
@@ -417,7 +461,7 @@ function ReceiptReview({ draft, catalog, current }: { draft: ReceiptDraft; catal
       <Warnings warnings={draft.warnings} />
       {draft.store && <p className="text-sm text-ink-soft">From {draft.store}.</p>}
       <p className="text-xs text-ink-faint">
-        Tick what goes in our bar. Each is added as a full bottle (replacing that style&apos;s level if we already have it).
+        Tick what goes in our bar. Each is added as a full bottle. For something we already have, pick whether it&apos;s a spare or replaces ours.
       </p>
       <ol className="flex flex-col gap-3">
         {draft.items.map((item, i) => {
@@ -465,12 +509,13 @@ function ReceiptReview({ draft, catalog, current }: { draft: ReceiptDraft; catal
                     />
                   </div>
                 </div>
+                <input type="hidden" name={`row-${i}-count`} value={item.quantity} />
                 {item.quantity > 1 && (
                   <p className="mt-1 text-xs text-ink-soft">
-                    Bought {item.quantity}: we track one bottle per style, so the others aren&apos;t counted.
+                    Bought {item.quantity}: all of them are counted, the extras as spares.
                   </p>
                 )}
-                <Replaces current={current} id={item.catalogId} />
+                <AlreadyHave current={current} id={item.catalogId} name={`row-${i}-mode`} />
                 {problem && (
                   <p id={errorId} className="mt-1 text-sm font-semibold text-coral-deep">
                     {problem.duplicate

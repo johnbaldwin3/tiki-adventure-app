@@ -13,7 +13,8 @@ import {
 import { ShoppingButton, ShoppingStatus } from "@/components/shopping-button";
 import { LevelMeter } from "@/components/level-meter";
 import { FocusMessage } from "@/components/focus-message";
-import { describeLeft, isLow } from "@/lib/inventory";
+import { describeLeft, isLow, needsRestock, sparesLabel, sparesOf } from "@/lib/inventory";
+import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
 import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
 import { getIngredient } from "@/lib/ingredients";
@@ -141,8 +142,8 @@ export default async function CabinetPage({
   const low = [...inventory.entries()]
     .filter(([id, level]) => cabinet!.has(id) && isLow(level))
     .sort((a, b) => name(a[0]).localeCompare(name(b[0])));
-  // Owned items show on the shopping list only when running low (to restock).
-  const lowIds = new Set(low.map(([id]) => id));
+  // Owned items show on the shopping list only when running low with no spare (to restock).
+  const lowIds = new Set(low.filter(([, level]) => needsRestock(level)).map(([id]) => id));
   const toBuy = list ? [...list].filter((id) => !cabinet!.has(id) || lowIds.has(id)).length : null;
 
   return (
@@ -204,6 +205,7 @@ export default async function CabinetPage({
         </FocusMessage>
       )}
       <ShoppingStatus status={sp.shopping} />
+      <SpareStatus status={sp.spare} id={sp.id} />
 
       {low.length > 0 && (
         <section aria-labelledby="low-heading" id="low" className="flex flex-col gap-2 scroll-mt-4">
@@ -220,10 +222,20 @@ export default async function CabinetPage({
                     {describeLeft(level)}
                   </span>
                 </div>
-                {list && (
-                  <div className="mt-2">
-                    <ShoppingButton ids={[id]} onList={list.has(id)} returnTo="/cabinet" itemName={name(id)} />
+                {sparesOf(level) > 0 ? (
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    <p className="text-xs text-teal-deep">
+                      <span aria-hidden="true">✨ </span>We have {sparesOf(level) === 1 ? "a spare" : sparesLabel(sparesOf(level))}: open{" "}
+                      {sparesOf(level) === 1 ? "it" : "the next one"} when this bottle&apos;s done.
+                    </p>
+                    <OpenSpareButton id={id} spares={sparesOf(level)} returnTo="/cabinet" anchor="low" itemName={name(id)} />
                   </div>
+                ) : (
+                  list && (
+                    <div className="mt-2">
+                      <ShoppingButton ids={[id]} onList={list.has(id)} returnTo="/cabinet" itemName={name(id)} />
+                    </div>
+                  )
                 )}
               </li>
             ))}
@@ -355,6 +367,9 @@ export default async function CabinetPage({
                   </span>
                   <span className="flex flex-col items-end gap-0.5 text-right text-xs text-ink-soft">
                     {bottle && <span>{bottle}</span>}
+                    {sparesOf(inventory.get(id)) > 0 && (
+                      <span className="font-semibold text-teal-deep">+ {sparesLabel(sparesOf(inventory.get(id)))}</span>
+                    )}
                     {inventory.get(id)?.remainingMl != null && (
                       <span className="flex items-center gap-1.5">
                         <LevelMeter level={inventory.get(id)!} />

@@ -8,7 +8,8 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { BOTTLE_MAX_LENGTH } from "@/lib/cabinet";
 import { fetchBar } from "@/lib/cabinet-data";
 import { getIngredient, ingredientsByFamily } from "@/lib/ingredients";
-import { DEFAULT_SIZE, describeLeft, isLow, percentLeft, SIZE_CHOICES } from "@/lib/inventory";
+import { DEFAULT_SIZE, describeLeft, isLow, MAX_SPARES, percentLeft, SIZE_CHOICES, sparesLabel, sparesOf } from "@/lib/inventory";
+import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
 import { BarcodeField } from "@/components/barcode-field";
 import { NewStyleFields } from "@/components/new-style-fields";
 import { barcodeForBottle } from "@/lib/server/barcode-lookup";
@@ -79,6 +80,7 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
   const bottle = bar.cabinet.get(id) ?? "";
   const level = bar.inventory.get(id) ?? { sizeMl: null, remainingMl: null };
   const left = describeLeft(level);
+  const spares = sparesOf(level);
   // Its saved barcode, if any (shared by everyone; a bottle with no name is saved under its style's name).
   const barcode = await barcodeForBottle(id, bottle || ingredient.name).catch((err) => {
     unstable_rethrow(err);
@@ -117,6 +119,12 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
           “How much is left” needs a number from 0 to 100 (or leave it blank).
         </FocusMessage>
       )}
+      {sp.bottle === "spares" && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          Spare bottles needs a whole number from 0 to {MAX_SPARES}.
+        </FocusMessage>
+      )}
+      <SpareStatus status={sp.spare} id={sp.id} />
       {takenStyle && (
         <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
           {takenStyle.name} is already on our shelf, and we track one bottle per style.{" "}
@@ -127,11 +135,22 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
         </FocusMessage>
       )}
 
-      <p className={`${card} flex items-center gap-2 text-sm text-ink-soft`}>
-        <LevelMeter level={level} />
-        {left ?? "Level not tracked"}
-        {isLow(level) && <span className="font-semibold text-coral-deep"> · running low</span>}
-      </p>
+      <div className={`${card} flex flex-col gap-2`}>
+        <p className="flex items-center gap-2 text-sm text-ink-soft">
+          <LevelMeter level={level} />
+          {left ?? "Level not tracked"}
+          {isLow(level) && <span className="font-semibold text-coral-deep"> · running low</span>}
+        </p>
+        {spares > 0 && (
+          <>
+            <p className="text-xs text-teal-deep">
+              Plus {sparesLabel(spares)} (sealed) on the shelf.
+              {isLow(level) ? " This one's nearly done: open the next when it's finished." : ""}
+            </p>
+            <OpenSpareButton id={id} spares={spares} returnTo={self} />
+          </>
+        )}
+      </div>
 
       <form action={saveBottle} className={`${card} flex flex-col gap-4`}>
         <input type="hidden" name="id" value={id} />
@@ -216,6 +235,26 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
             and we&apos;ll estimate it.
           </p>
         </div>
+        <div>
+          <label htmlFor="spares" className="text-xs font-semibold text-ink-soft">
+            Spare bottles <span className="font-normal">(sealed, of the same thing)</span>
+          </label>
+          <input
+            id="spares"
+            name="spares"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={MAX_SPARES}
+            step={1}
+            defaultValue={spares}
+            aria-describedby="spares-hint"
+            className={field}
+          />
+          <p id="spares-hint" className="mt-1 text-xs text-ink-faint">
+            When the open bottle runs low we&apos;ll remind you a spare is waiting, and keep it off the shopping list.
+          </p>
+        </div>
         <BarcodeField
           defaultValue={barcode ?? ""}
           hint={
@@ -231,7 +270,11 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
 
       <form action={removeBottle} className={`${card} flex flex-col gap-2`}>
         <input type="hidden" name="id" value={id} />
-        <p className="text-sm text-ink-soft">Finished it, or gave it away? This takes it off our shelf.</p>
+        <p className="text-sm text-ink-soft">
+          {spares > 0
+            ? `Gave it all away? This takes it off our shelf, spares too. (Just finished the open bottle? Open the next one above instead.)`
+            : "Finished it, or gave it away? This takes it off our shelf."}
+        </p>
         <button
           type="submit"
           className="w-fit rounded-full border border-coral/40 bg-card px-4 py-2.5 text-sm font-bold text-coral-deep"

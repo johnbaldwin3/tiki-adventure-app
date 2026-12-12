@@ -7,7 +7,8 @@ import { PageShell } from "@/components/page-shell";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { fetchBar } from "@/lib/cabinet-data";
 import { getIngredient } from "@/lib/ingredients";
-import { DEFAULT_SIZE, describeLeft, isLow, LEVEL_CHOICES, SIZE_CHOICES } from "@/lib/inventory";
+import { DEFAULT_SIZE, describeLeft, isLow, LEVEL_CHOICES, SIZE_CHOICES, sparesOf } from "@/lib/inventory";
+import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
 import { setBottleLevel } from "../inventory-actions";
 
 export const dynamic = "force-dynamic";
@@ -58,6 +59,7 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
       )}
       <p className="text-xs text-ink-faint">Pick the bottle size, then tap how full it is — that saves it.</p>
 
+      <SpareStatus status={sp.spare} id={sp.id} />
       {items.length === 0 ? (
         <p className={`${card} text-sm text-ink-soft`}>
           Nothing on the shelf yet.{" "}
@@ -91,7 +93,7 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
                   <div className="flex items-baseline justify-between gap-2 empty:hidden">
                     {isLow(level) && (
                       <span className="shrink-0 rounded-full border border-coral/40 px-2 py-0.5 text-[11px] font-semibold text-coral-deep">
-                        Running low
+                        Running low{sparesOf(level) > 0 ? " · spare ready" : ""}
                       </span>
                     )}
                   </div>
@@ -153,6 +155,11 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
                     )}
                   </div>
                 </form>
+                {sparesOf(level) > 0 && (
+                  <div className="mt-2 border-t border-teal/10 pt-2">
+                    <OpenSpareButton id={id} spares={sparesOf(level)} returnTo="/cabinet/levels" anchor={`level-${id}`} itemName={name(id)} />
+                  </div>
+                )}
               </li>
             );
           })}
