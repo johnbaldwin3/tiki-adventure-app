@@ -16,25 +16,9 @@
  * mapping below only links each verified wording to a catalog entry.
  */
 
-export const FAMILIES = [
-  "Rum",
-  "Other cane spirits",
-  "Gin & genever",
-  "Whiskey",
-  "Brandy",
-  "Agave",
-  "Vodka",
-  "Liqueurs",
-  "Amari, aperitivi & absinthe",
-  "Wine, sherry & port",
-  "Syrups",
-  "Bitters",
-  "Juices & purées",
-  "Mixers",
-  "Other",
-] as const;
+import { FAMILIES, type Family } from "./families";
 
-export type Family = (typeof FAMILIES)[number];
+export { FAMILIES, type Family };
 
 export interface Ingredient {
   id: string;
@@ -44,6 +28,8 @@ export interface Ingredient {
   brands: string[];
   brandsSource?: string;
   staple?: boolean;
+  /** Made by a member (custom_styles), not part of this catalog. */
+  custom?: boolean;
 }
 
 const DG = "https://www.diffordsguide.com/beer-wine-spirits/category";

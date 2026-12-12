@@ -6,6 +6,7 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { planCabinetSave, readCabinetForm, type CabinetFormValues } from "@/lib/cabinet";
 import { getIngredient } from "@/lib/ingredients";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { loadCustomStyles } from "@/lib/server/custom-styles";
 
 export interface CabinetFormState {
   /** Increments on every failed submit so the form re-mounts and re-announces. */
@@ -32,6 +33,7 @@ function isListed(id: string): boolean {
  * (migration 0006) apply too.
  */
 export async function saveCabinet(prev: CabinetFormState, formData: FormData): Promise<CabinetFormState> {
+  await loadCustomStyles();
   const failed = (): CabinetFormState => ({
     submission: (prev?.submission ?? 0) + 1,
     values: readCabinetForm(formData, isListed),

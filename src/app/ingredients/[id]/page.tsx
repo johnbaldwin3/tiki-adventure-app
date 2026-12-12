@@ -12,11 +12,13 @@ import { listHref } from "@/lib/list";
 import { byListOrder } from "@/lib/order";
 import { totalWineSearchUrl, WINEXPRESS } from "@/lib/stores";
 import { rankCocktails } from "@/lib/tasting";
+import { loadCustomStyles } from "@/lib/server/custom-styles";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: PageProps<"/ingredients/[id]">): Promise<Metadata> {
   const { id } = await params;
+  await loadCustomStyles();
   const ingredient = getIngredient(id);
   return { title: ingredient ? ingredient.name : "Ingredient not found" };
 }
@@ -33,6 +35,7 @@ function noBrandsNote(family: string): string {
 export default async function IngredientPage({ params, searchParams }: PageProps<"/ingredients/[id]">) {
   const { id } = await params;
   const { shopping } = await searchParams;
+  await loadCustomStyles();
   const ingredient = getIngredient(id);
   if (!ingredient) notFound();
 
@@ -163,7 +166,7 @@ export default async function IngredientPage({ params, searchParams }: PageProps
           </p>
           </>
         ) : (
-          <p className="mt-2 text-sm italic text-ink-faint">{noBrandsNote(ingredient.family)}</p>
+          <p className="mt-2 text-sm italic text-ink-faint">{ingredient.custom ? "A style one of us added for a bottle the catalog didn't have." : noBrandsNote(ingredient.family)}</p>
         )}
         {ingredient.brandsSource && (
           <p className="mt-3 text-xs text-ink-faint">

@@ -16,6 +16,7 @@ import { MAX_SERVINGS } from "@/lib/amounts";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { normalizeBarcode } from "@/lib/barcode";
 import { forgetBarcode, rememberBarcode } from "@/lib/server/barcode-lookup";
+import { findOrCreateStyle, loadCustomStyles } from "@/lib/server/custom-styles";
 
 /**
  * Bar inventory actions: set a bottle's size and level, record "We made
@@ -34,6 +35,7 @@ async function requireTaster(next: string) {
 export async function setBottleLevel(formData: FormData): Promise<void> {
   const returnTo = safeNextPath(String(formData.get("returnTo") ?? "/cabinet/levels"));
   const id = String(formData.get("id") ?? "");
+  await loadCustomStyles();
   const back = (status: string) => {
     if (!getIngredient(id)) return withParam(returnTo, "levels", status);
     return `${withParam(withParam(returnTo, "levels", status), "id", id)}#level-${id}`;
@@ -69,16 +71,24 @@ export async function setBottleLevel(formData: FormData): Promise<void> {
  * bottle, its size, and how much is left (a typed percent; blank stops
  * tracking). Changing the style moves the bottle to the new style's row;
  * we track one bottle per style, so a style already on the shelf is
- * refused rather than overwritten.
+ * refused rather than overwritten. A typed new style name (when nothing
+ * in the list fits) wins over the list: it's reused if a style with that
+ * name exists, or made for everyone.
  */
 export async function saveBottle(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
+  await loadCustomStyles();
   if (!getIngredient(id)) redirect("/cabinet");
   const page = `/cabinet/bottle/${encodeURIComponent(id)}`;
   const taster = await requireTaster(page);
   if (!taster) redirect(withParam(page, "bottle", "error"));
 
-  const styleRaw = String(formData.get("style") ?? id);
+  let styleRaw = String(formData.get("style") ?? id);
+  if (String(formData.get("newStyleName") ?? "").trim()) {
+    const made = await findOrCreateStyle(formData.get("newStyleName"), formData.get("newStyleFamily"), taster.id);
+    if (!made.ok) redirect(withParam(page, "bottle", made.reason === "error" ? "error" : `style-${made.reason}`));
+    styleRaw = made.id;
+  }
   const style = getIngredient(styleRaw);
   const size = parseSize(formData.get("size"));
   const left = parsePercentLeft(formData.get("percent"));
@@ -136,6 +146,7 @@ export async function saveBottle(formData: FormData): Promise<void> {
 /** Takes one bottle off the shelf (from its edit page). */
 export async function removeBottle(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
+  await loadCustomStyles();
   if (!getIngredient(id)) redirect("/cabinet");
   const page = `/cabinet/bottle/${encodeURIComponent(id)}`;
   const taster = await requireTaster(page);

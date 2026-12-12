@@ -101,6 +101,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>The page shows what you can make tonight, and {b("Buy next")}: single bottles that would unlock the most new drinks.</>,
       <>Want it to keep count? Set each bottle&apos;s size and how full it is, and it warns you when something is {b("running low")}.</>,
       <>Tap {b("Edit")} next to any bottle to change what it is, its name, size or how much is left, or to remove it. {b("Clear our bar and start fresh")} empties the whole shelf.</>,
+      <>No style that fits (say, a ginger liqueur)? Tap {b("Not in the list? Make a new style")} when you add or edit a bottle, name it and pick its group. Everyone can use it after that.</>,
     ],
     link: { href: "/cabinet", label: "Open our bar" },
   },

@@ -3,6 +3,7 @@ import { cache } from "react";
 import { getSignedInUser } from "./auth/current-taster";
 import { getIngredient } from "./ingredients";
 import type { BottleLevel, RecordedPourLine } from "./inventory";
+import { loadCustomStyles } from "./server/custom-styles";
 import { createSupabaseServerClient } from "./supabase-server";
 
 /** ingredient id -> exact bottle owned (or null if not specified). */
@@ -13,11 +14,12 @@ export type Inventory = Map<string, BottleLevel>;
 /**
  * The shared bar cabinet and bottle levels, read as the signed-in taster
  * (RLS: tasters only). Null when nobody (or a non-taster) is signed in. Ids
- * the catalog doesn't know are ignored. Cached per request.
+ * neither the catalog nor the members' styles know are ignored. Cached per request.
  */
 export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: Inventory } | null> => {
   const user = await getSignedInUser();
   if (!user?.taster) return null;
+  await loadCustomStyles();
   const db = await createSupabaseServerClient();
   const { data, error } = await db.from("cabinet_items").select("ingredient_id, bottle, size_ml, remaining_ml");
   if (error) throw new Error(`Failed to fetch cabinet: ${error.message}`);
@@ -81,6 +83,7 @@ export async function fetchPour(id: string, cocktailId: string): Promise<PourRec
 export const fetchShoppingList = cache(async (): Promise<Set<string> | null> => {
   const user = await getSignedInUser();
   if (!user?.taster) return null;
+  await loadCustomStyles();
   const db = await createSupabaseServerClient();
   const { data, error } = await db.from("shopping_items").select("ingredient_id");
   if (error) throw new Error(`Failed to fetch shopping list: ${error.message}`);
