@@ -322,9 +322,30 @@ test("bottle levels, 'We made this' counting down (and undo), and running-low al
   await expect(item).toContainText("Restock — we're running low (about 70 ml");
   await page.getByRole("button", { name: "Got it — add to our bar: Navy rum" }).click();
   await expect(page).toHaveURL(/shopping=bought/);
+  // The new bottle waits as a spare while the open one still has some left.
+  await page.goto("/cabinet/levels");
+  await expect(row("Navy rum")).toContainText("about 70 ml");
+  await expect(row("Navy rum")).toContainText("Running low · spare ready");
+  await expect(row("Navy rum")).toContainText("1 spare on the shelf");
+  // Our bar reminds us (and keeps it off the shopping list); home says a spare is ready.
+  await page.goto("/cabinet");
+  await expect(low).toContainText("We have a spare: open it when this bottle's done.");
+  await expect(low.getByRole("button", { name: /Add to shopping list/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Shopping list \(0\)/ })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText(/Running low:\s*Navy rum \(spare ready to open\)/)).toBeVisible();
+  // Open the next bottle: full again, no spares left; a stale second tap opens nothing.
+  await page.goto("/cabinet");
+  const openForm = low.locator("form").filter({ has: page.getByRole("button", { name: /Open the next bottle/ }) });
+  await openForm.evaluate((f: HTMLFormElement) => {
+    f.requestSubmit();
+    f.requestSubmit();
+  });
+  await expect(page).toHaveURL(/\/cabinet\?spare=(opened|gone)&id=navy-rum#low$/);
   await page.goto("/cabinet/levels");
   await expect(row("Navy rum")).toContainText("about 700 ml");
   await expect(row("Navy rum")).not.toContainText("Running low");
+  await expect(row("Navy rum")).not.toContainText("spare");
 });
 
 // A 2x2 PNG, enough for the browser to decode and resize.
@@ -378,9 +399,11 @@ test("scan a bottle (style, size, level) and a receipt into our bar", async ({ p
   await expect(add(/Coco López/)).toBeChecked();
   await expect(add(/Limes/)).not.toBeChecked(); // a staple, not a bar bottle
   await expect(add(/Bag fee/)).not.toBeChecked();
-  // It says what a save would replace.
-  await expect(page.getByText(/Replaces what's in our bar for this style: Pusser's Gunpowder Proof \(about 420 ml/)).toBeVisible();
-  await expect(page.getByText("Bought 2: we track one bottle per style, so the others aren't counted.")).toBeVisible();
+  // Something we already have: a spare by default, or it can replace ours.
+  const already = page.getByRole("group", { name: /We already have this: Pusser's Gunpowder Proof \(about 420 ml/ });
+  await expect(already.getByRole("radio", { name: /Add as a spare/ })).toBeChecked();
+  await expect(already.getByRole("radio", { name: /Replace the one we have/ })).not.toBeChecked();
+  await expect(page.getByText("Bought 2: all of them are counted, the extras as spares.")).toBeVisible();
   await axe();
   // Coco López has no size on the receipt: it must be fixed or unticked.
   await page.getByRole("button", { name: "Add ticked items to our bar" }).click();
@@ -392,8 +415,23 @@ test("scan a bottle (style, size, level) and a receipt into our bar", async ({ p
   await expect(page).toHaveURL(/\/cabinet\?scanned=2$/);
   await expect(page.getByRole("status").filter({ hasText: "Added 2 bottles from the receipt." })).toBeVisible();
   await page.goto("/cabinet/levels");
-  await expect(row("Navy rum")).toContainText("about 700 ml"); // a new, full bottle
+  await expect(row("Navy rum")).toContainText("about 420 ml"); // the open bottle is untouched...
+  await expect(row("Navy rum")).toContainText("1 spare on the shelf"); // ...and the bought bottle is a spare
   await expect(row("Falernum liqueur")).toContainText("about 750 ml");
+  await expect(row("Falernum liqueur")).not.toContainText("spare");
+
+  // Scanning one more of something we have: add it as a spare, or replace the open bottle.
+  await scan("A bottle");
+  await expect(page.getByRole("radio", { name: /Add as a spare/ })).toBeChecked();
+  await expect(page.getByLabel(/How full/)).toHaveCount(0); // a spare is sealed and full
+  await axe();
+  await page.getByRole("radio", { name: /Replace the one we have/ }).check();
+  await expect(page.getByLabel(/How full/)).toHaveValue("60");
+  await page.getByRole("radio", { name: /Add as a spare/ }).check();
+  await page.getByRole("button", { name: "Add the spare to our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=navy-rum#level-navy-rum$/);
+  await expect(row("Navy rum")).toContainText("about 420 ml");
+  await expect(row("Navy rum")).toContainText("2 spares on the shelf");
 });
 
 test("type a bottle into our bar (no photo)", async ({ page }, testInfo) => {
@@ -540,7 +578,8 @@ test("quicker adds: suggestions and AI fill-in while typing, and barcodes rememb
   await page.getByLabel("Bottle", { exact: true }).fill("Wray & Nephew Overproof");
   await page.getByLabel("Style in our catalog").selectOption("overproof-aged-pot-rum");
   await page.getByLabel("Bottle size").selectOption("1000");
-  await page.getByRole("button", { name: "Save to our bar" }).click();
+  // We already have that style (Smith & Cross, above): it goes in as a spare, and its barcode is still remembered.
+  await page.getByRole("button", { name: "Add the spare to our bar" }).click();
   await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=overproof-aged-pot-rum/);
   await page.goto("/cabinet/scan?barcode=1");
   await page.getByLabel("Or type the number under the bars").fill("4006040052302");
@@ -637,6 +676,26 @@ test("edit one bottle (style, name, size, level), remove it, and clear the whole
   await expect(page.getByRole("status")).toHaveText("Saved Navy rum.");
   await expect(shelf).toContainText("Pusser's Gunpowder Proof");
   await expect(shelf).toContainText("about 280 ml");
+
+  // Spare bottles: counted on the shelf, and one can be opened from here.
+  await page.goto("/cabinet/bottle/navy-rum");
+  await page.getByLabel(/Spare bottles/).fill("2");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
+  await expect(shelf).toContainText("+ 2 spares");
+  await page.goto("/cabinet/bottle/navy-rum");
+  await expect(page.getByText("Plus 2 spares (sealed) on the shelf.")).toBeVisible();
+  await page.getByRole("button", { name: /Open the next bottle/ }).click();
+  await expect(page).toHaveURL(/\/cabinet\/bottle\/navy-rum\?spare=opened&id=navy-rum$/);
+  await expect(page.getByRole("status")).toContainText("Opened the next bottle of Navy rum.");
+  await expect(page.getByText("about 700 ml")).toBeVisible();
+  await expect(page.getByLabel(/Spare bottles/)).toHaveValue("1");
+  // Back to the bottle we were checking below (40% of 700 ml, no spares).
+  await page.getByLabel(/How much is left/).fill("40");
+  await page.getByLabel(/Spare bottles/).fill("0");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
+  await expect(shelf).not.toContainText("spare");
 
   // A bad level is refused; moving to a style already on the shelf is too.
   await page.goto("/cabinet/bottle/navy-rum");

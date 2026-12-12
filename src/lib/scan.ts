@@ -1,7 +1,7 @@
 import { INGREDIENTS } from "@/data/ingredients";
 import { normalizeBottle } from "./cabinet";
 import { getIngredient } from "./ingredients";
-import { parseSize, SIZE_CHOICES } from "./inventory";
+import { MAX_SPARES, parseSize, SIZE_CHOICES } from "./inventory";
 
 /** A size the model read that isn't a usual bottle size (e.g. 70 for "70cl") gets a warning to check it. */
 function sizeWarning(size: number | null, what: string): string[] {
@@ -178,6 +178,59 @@ export interface BottleSave {
   bottle: string | null;
   sizeMl: number;
   remainingMl: number;
+  /**
+   * When we already have this style: "spare" adds the bottle(s) as sealed
+   * spares behind the open one; "replace" makes this the open bottle (any
+   * spares we had stay). Ignored for a style we don't have yet.
+   */
+  mode: "spare" | "replace";
+  /** Bottles of it (a receipt line can be ×2): the first is the one saved, the rest are spares. */
+  count: number;
+}
+
+const readMode = (raw: unknown): BottleSave["mode"] => (raw === "spare" ? "spare" : "replace");
+const readCount = (raw: unknown): number => {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 24 ? n : 1;
+};
+
+/** A cabinet row to write (insert, or replace the open bottle). */
+export interface CabinetUpsert {
+  ingredient_id: string;
+  bottle: string | null;
+  size_ml: number;
+  remaining_ml: number;
+  spares: number;
+}
+
+/**
+ * What saving scanned bottles does to our bar, given the spares we have
+ * now for each style already on the shelf (`have`): new styles and
+ * "replace" become upserts (the open bottle, plus extra bought bottles as
+ * spares, keeping spares we had); "spare" on a style we have just adds to
+ * its spares count (capped at MAX_SPARES).
+ */
+export function planBottleSaves(
+  saves: BottleSave[],
+  have: Map<string, number>
+): { upserts: CabinetUpsert[]; spareAdds: { ingredientId: string; from: number; to: number }[] } {
+  const upserts: CabinetUpsert[] = [];
+  const spareAdds: { ingredientId: string; from: number; to: number }[] = [];
+  for (const s of saves) {
+    const now = have.get(s.ingredientId);
+    if (now !== undefined && s.mode === "spare") {
+      spareAdds.push({ ingredientId: s.ingredientId, from: now, to: Math.min(MAX_SPARES, now + s.count) });
+      continue;
+    }
+    upserts.push({
+      ingredient_id: s.ingredientId,
+      bottle: s.bottle,
+      size_ml: s.sizeMl,
+      remaining_ml: s.remainingMl,
+      spares: Math.min(MAX_SPARES, (now ?? 0) + s.count - 1),
+    });
+  }
+  return { upserts, spareAdds };
 }
 
 type FormLike = { get(name: string): unknown; getAll(name: string): unknown[] };
@@ -194,6 +247,8 @@ export function readBottleForm(form: FormLike): BottleSave | null {
     bottle: normalizeBottle(form.get("product")),
     sizeMl: size,
     remainingMl: Math.round(size * (pct / 100) * 10) / 10,
+    mode: readMode(form.get("mode")),
+    count: 1,
   };
 }
 
@@ -226,7 +281,14 @@ export function readReceiptForm(form: FormLike): { saves: BottleSave[]; problems
       continue;
     }
     firstRowOf.set(id, i);
-    saves.push({ ingredientId: id, bottle: normalizeBottle(form.get(`row-${i}-product`)), sizeMl: size, remainingMl: size });
+    saves.push({
+      ingredientId: id,
+      bottle: normalizeBottle(form.get(`row-${i}-product`)),
+      sizeMl: size,
+      remainingMl: size,
+      mode: readMode(form.get(`row-${i}-mode`)),
+      count: readCount(form.get(`row-${i}-count`)),
+    });
   }
   return { saves, problems };
 }

@@ -9,7 +9,7 @@ import { StyleFilter } from "@/components/style-filter";
 import { matchesStyles, parseStyleFilter } from "@/lib/styles";
 import { SuggestionCard } from "@/components/suggestion-card";
 import { fetchBar, fetchCabinet } from "@/lib/cabinet-data";
-import { isLow } from "@/lib/inventory";
+import { isLow, sparesOf } from "@/lib/inventory";
 import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
 import { APP_NAME, collectionCounts, inCollection, parseCollection, TIKI_SLUG, type Collection } from "@/lib/collections";
@@ -486,7 +486,10 @@ export default async function Page({ searchParams }: PageProps<"/">) {
       {lowIds.length > 0 && (
         <p className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-ink shadow-sm">
           <span className="font-semibold text-coral-deep">Running low:</span>{" "}
-          {lowIds.map((id) => getIngredient(id)?.name ?? id).join(", ")}.{" "}
+          {lowIds
+            .map((id) => `${getIngredient(id)?.name ?? id}${sparesOf(inventory?.get(id)) > 0 ? " (spare ready to open)" : ""}`)
+            .join(", ")}
+          .{" "}
           <Link href="/cabinet#low" className="font-semibold text-teal underline underline-offset-2">
             See our bar
           </Link>

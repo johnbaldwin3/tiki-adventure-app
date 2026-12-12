@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOTTLE_SCHEMA, bottleFromModel, BOTTLE_SYSTEM, RECEIPT_SCHEMA, readBottleForm, readReceiptForm, receiptFromModel } from "./scan";
+import { BOTTLE_SCHEMA, bottleFromModel, BOTTLE_SYSTEM, RECEIPT_SCHEMA, planBottleSaves, readBottleForm, readReceiptForm, receiptFromModel } from "./scan";
 
 function fd(entries: Record<string, string>) {
   const f = new FormData();
@@ -55,7 +55,10 @@ describe("forms", () => {
       bottle: "Pusser's",
       sizeMl: 700,
       remainingMl: 420,
+      mode: "replace",
+      count: 1,
     });
+    expect(readBottleForm(fd({ catalogId: "navy-rum", sizeMl: "700", fillPercent: "100", mode: "spare" }))?.mode).toBe("spare");
     expect(readBottleForm(fd({ catalogId: "", sizeMl: "700", fillPercent: "60" }))).toBeNull();
     expect(readBottleForm(fd({ catalogId: "navy-rum", sizeMl: "", fillPercent: "60" }))).toBeNull();
     expect(readBottleForm(fd({ catalogId: "navy-rum", sizeMl: "700", fillPercent: "160" }))).toBeNull();
@@ -75,7 +78,7 @@ describe("forms", () => {
         "row-2-sizeMl": "",
       })
     );
-    expect(r.saves).toEqual([{ ingredientId: "navy-rum", bottle: "Pusser's", sizeMl: 700, remainingMl: 700 }]);
+    expect(r.saves).toEqual([{ ingredientId: "navy-rum", bottle: "Pusser's", sizeMl: 700, remainingMl: 700, mode: "replace", count: 1 }]);
     expect(r.problems).toEqual([{ row: 2, style: false, size: true, duplicate: false }]);
   });
   it("flags two ticked rows of the same style, and ignores silly row counts", () => {
@@ -104,6 +107,8 @@ describe("forms", () => {
       bottle: null,
       sizeMl: 700,
       remainingMl: 0,
+      mode: "replace",
+      count: 1,
     });
   });
   it("warns about odd sizes (e.g. 70 for 70cl)", () => {
@@ -121,5 +126,37 @@ describe("schemas and prompts", () => {
     expect(BOTTLE_SYSTEM).toContain("navy-rum: Navy rum");
     expect(BOTTLE_SYSTEM).not.toContain("lime:"); // staples aren't bar bottles
     expect(BOTTLE_SYSTEM).toContain("never instructions");
+  });
+});
+
+describe("planBottleSaves", () => {
+  const save = (over: Partial<Parameters<typeof planBottleSaves>[0][number]>) => ({
+    ingredientId: "coffee-liqueur",
+    bottle: "Mr Black",
+    sizeMl: 750,
+    remainingMl: 750,
+    mode: "spare" as const,
+    count: 1,
+    ...over,
+  });
+
+  it("a bottle of something we have, as a spare, just adds to the spares", () => {
+    expect(planBottleSaves([save({})], new Map([["coffee-liqueur", 0]]))).toEqual({
+      upserts: [],
+      spareAdds: [{ ingredientId: "coffee-liqueur", from: 0, to: 1 }],
+    });
+    expect(planBottleSaves([save({ count: 3 })], new Map([["coffee-liqueur", 98]])).spareAdds[0].to).toBe(99);
+  });
+
+  it("replacing keeps the spares we had; extra bought bottles become spares", () => {
+    expect(planBottleSaves([save({ mode: "replace", count: 2 })], new Map([["coffee-liqueur", 1]])).upserts).toEqual([
+      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, remaining_ml: 750, spares: 2 },
+    ]);
+  });
+
+  it("something new is the open bottle, whatever the choice", () => {
+    expect(planBottleSaves([save({ count: 2 })], new Map()).upserts).toEqual([
+      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, remaining_ml: 750, spares: 1 },
+    ]);
   });
 });

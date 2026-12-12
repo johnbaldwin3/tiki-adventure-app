@@ -4,7 +4,7 @@ import { PageShell } from "@/components/page-shell";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { ingredientsByFamily } from "@/lib/ingredients";
 import { fetchBar } from "@/lib/cabinet-data";
-import { describeLeft } from "@/lib/inventory";
+import { describeLeft, sparesOf } from "@/lib/inventory";
 import type { KnownBottle } from "@/lib/barcode";
 import { fetchScannedBottles } from "@/lib/server/barcode-lookup";
 import { ScanBar, type CurrentBar, type ScanMode } from "./scan-bar";
@@ -28,7 +28,7 @@ export default async function ScanPage({ searchParams }: PageProps<"/cabinet/sca
     );
   }
   if (!user.taster) redirect("/cabinet");
-  // What's in our bar now (shown when a save would replace it).
+  // What's in our bar now (a bottle of something we have can go in as a spare).
   const bar = await fetchBar().catch((err) => {
     unstable_rethrow(err);
     console.error("scan: failed to load bar", err);
@@ -37,7 +37,11 @@ export default async function ScanPage({ searchParams }: PageProps<"/cabinet/sca
   const current: CurrentBar = Object.fromEntries(
     [...(bar?.cabinet ?? new Map()).entries()].map(([id, bottle]) => [
       id,
-      { bottle, left: describeLeft(bar!.inventory.get(id) ?? { sizeMl: null, remainingMl: null }) },
+      {
+        bottle,
+        left: describeLeft(bar!.inventory.get(id) ?? { sizeMl: null, remainingMl: null }),
+        spares: sparesOf(bar!.inventory.get(id)),
+      },
     ])
   );
   const catalog = ingredientsByFamily()
