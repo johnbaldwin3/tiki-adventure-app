@@ -24,7 +24,12 @@ export interface BottleLevel {
   sizeMl: number | null;
   /** null = not tracked. */
   remainingMl: number | null;
+  /** Sealed bottles of the same thing waiting behind the open one (0 when left out). */
+  spares?: number;
 }
+
+/** Most spare bottles of one thing we keep count of (matches the database check). */
+export const MAX_SPARES = 99;
 
 export interface PourLine {
   ingredientId: string;
@@ -69,6 +74,48 @@ export function lowThresholdMl(sizeMl: number | null): number {
 
 export function isLow(level: BottleLevel): boolean {
   return level.remainingMl !== null && level.remainingMl <= lowThresholdMl(level.sizeMl);
+}
+
+/** Sealed spares behind the open bottle (0 when unknown). */
+export function sparesOf(level: BottleLevel | undefined): number {
+  const n = level?.spares ?? 0;
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/** Running low with no spare to open next: time to buy another (shopping list, home page). */
+export function needsRestock(level: BottleLevel): boolean {
+  return isLow(level) && sparesOf(level) === 0;
+}
+
+/** Running low (or empty) but a spare is waiting: the cue to open it when this one's done. */
+export function spareReady(level: BottleLevel): boolean {
+  return isLow(level) && sparesOf(level) > 0;
+}
+
+/** "1 spare" / "3 spares". */
+export function sparesLabel(n: number): string {
+  return `${n} ${n === 1 ? "spare" : "spares"}`;
+}
+
+/** Validates a submitted spares count: a whole number 0-99 ("" counts as 0); null when it isn't. */
+export function parseSpares(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return 0;
+  const s = String(raw).trim();
+  if (s === "") return 0;
+  if (!/^\d{1,2}$/.test(s)) return null;
+  const n = Number(s);
+  return n <= MAX_SPARES ? n : null;
+}
+
+/**
+ * Opening the next bottle: one spare comes off the count and becomes the
+ * open bottle, full (same size as the one it replaces). Untracked bottles
+ * stay untracked. Null when there's no spare to open.
+ */
+export function openNextBottle(level: BottleLevel): { spares: number; remainingMl: number | null } | null {
+  const spares = sparesOf(level);
+  if (spares === 0) return null;
+  return { spares: spares - 1, remainingMl: level.remainingMl === null ? null : level.sizeMl };
 }
 
 /** Fraction of the bottle left (0-1), or null if we don't know the size or aren't tracking. */
