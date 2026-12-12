@@ -11,13 +11,16 @@ import { getIngredient, ingredientsByFamily } from "@/lib/ingredients";
 import { DEFAULT_SIZE, describeLeft, isLow, MAX_SPARES, percentLeft, SIZE_CHOICES, sparesLabel, sparesOf } from "@/lib/inventory";
 import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
 import { BarcodeField } from "@/components/barcode-field";
+import { NewStyleFields } from "@/components/new-style-fields";
 import { barcodeForBottle } from "@/lib/server/barcode-lookup";
+import { loadCustomStyles } from "@/lib/server/custom-styles";
 import { removeBottle, saveBottle } from "../../inventory-actions";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: PageProps<"/cabinet/bottle/[id]">): Promise<Metadata> {
   const { id } = await params;
+  await loadCustomStyles();
   return { title: `Edit ${getIngredient(id)?.name ?? "bottle"}`, robots: { index: false } };
 }
 
@@ -29,6 +32,7 @@ const sizeLabel = (s: number) => (s >= 1000 ? `${s / 1000} L` : `${s} ml`);
 export default async function BottlePage({ params, searchParams }: PageProps<"/cabinet/bottle/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
+  await loadCustomStyles();
   const ingredient = getIngredient(id);
   if (!ingredient) notFound();
   const self = `/cabinet/bottle/${encodeURIComponent(id)}`;
@@ -100,6 +104,16 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
           That barcode isn&apos;t valid. Check the numbers under the bars (12 or 13 digits), or clear it.
         </FocusMessage>
       )}
+      {sp.bottle === "style-name" && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          The new style needs a name with at least two letters.
+        </FocusMessage>
+      )}
+      {sp.bottle === "style-family" && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          Pick a group for the new style (for a ginger liqueur, that&apos;s Liqueurs).
+        </FocusMessage>
+      )}
       {sp.bottle === "percent" && (
         <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
           “How much is left” needs a number from 0 to 100 (or leave it blank).
@@ -157,6 +171,12 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
               </optgroup>
             ))}
           </select>
+          <details className="mt-2 rounded-xl border border-teal/20 px-3 py-2" open={sp.bottle === "style-name" || sp.bottle === "style-family"}>
+            <summary className="cursor-pointer text-sm font-semibold text-teal-deep">Not in the list? Make a new style</summary>
+            <div className="mt-3">
+              <NewStyleFields idPrefix="new-style" />
+            </div>
+          </details>
         </div>
         <div>
           <label htmlFor="bottle" className="text-xs font-semibold text-ink-soft">

@@ -9,6 +9,7 @@ import { planBottleSaves, readBottleForm, readReceiptForm, type BottleDraft, typ
 import { ImportError } from "@/lib/server/recipe-ai";
 import { normalizeBarcode } from "@/lib/barcode";
 import { lookupBarcode, rememberBarcode, type BarcodeSource } from "@/lib/server/barcode-lookup";
+import { findOrCreateStyle, loadCustomStyles } from "@/lib/server/custom-styles";
 import { autofillBottleName, scanBottlePhoto, scanReceiptPhoto } from "@/lib/server/scan-ai";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
@@ -130,6 +131,20 @@ export async function saveScannedBottle(prev: SaveScanState, formData: FormData)
   const submission = (prev?.submission ?? 0) + 1;
   const taster = await requireTaster();
   if (!taster) return { submission, message: "Only members can add to our bar.", problems: [] };
+  await loadCustomStyles();
+  // Nothing in the list fit, so they typed a new style: reuse one with that name, or make it for everyone.
+  if (String(formData.get("newStyleName") ?? "").trim()) {
+    const made = await findOrCreateStyle(formData.get("newStyleName"), formData.get("newStyleFamily"), taster.id);
+    if (!made.ok) {
+      const message = {
+        name: "The new style needs a name with at least two letters.",
+        family: "Pick a group for the new style (for a ginger liqueur, that's Liqueurs).",
+        error: "Couldn't make that style. Please try again.",
+      }[made.reason];
+      return { submission, message, problems: [] };
+    }
+    formData.set("catalogId", made.id);
+  }
   const save = readBottleForm(formData);
   if (!save) return { submission, message: "Pick what it is and its size, then save.", problems: [] };
   // A barcode (scanned, or typed in by hand) is optional, but a mistyped one is caught before saving.
@@ -151,6 +166,7 @@ export async function saveReceipt(prev: SaveScanState, formData: FormData): Prom
   const submission = (prev?.submission ?? 0) + 1;
   const taster = await requireTaster();
   if (!taster) return { submission, message: "Only members can add to our bar.", problems: [] };
+  await loadCustomStyles();
   const { saves, problems } = readReceiptForm(formData);
   if (problems.length > 0) {
     const message = problems.some((p) => p.duplicate)

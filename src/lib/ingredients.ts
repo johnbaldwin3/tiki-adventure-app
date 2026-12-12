@@ -4,8 +4,28 @@ export type { Family, Ingredient };
 
 const BY_ID = new Map(INGREDIENTS.map((i) => [i.id, i]));
 
+/**
+ * Styles members made themselves when nothing in the catalog fit (table
+ * custom_styles, migration 0026). They're shared by everyone, so the
+ * server keeps the latest list here: loadCustomStyles()
+ * (src/lib/server/custom-styles.ts) refreshes it at the start of each
+ * request that shows or saves bottles. Ids always start "custom-", so they
+ * never clash with the catalog. No recipe maps to them.
+ */
+const CUSTOM = new Map<string, Ingredient>();
+
+export function setCustomIngredients(list: Ingredient[]): void {
+  CUSTOM.clear();
+  for (const i of list) if (!BY_ID.has(i.id)) CUSTOM.set(i.id, { ...i, custom: true });
+}
+
 export function getIngredient(id: string): Ingredient | undefined {
-  return BY_ID.get(id);
+  return BY_ID.get(id) ?? CUSTOM.get(id);
+}
+
+/** The catalog plus the styles members added. */
+export function allIngredients(): Ingredient[] {
+  return [...INGREDIENTS, ...CUSTOM.values()];
 }
 
 export interface ResolvedIngredient {
@@ -57,7 +77,7 @@ export function shortIngredientNames(texts: string[], ids?: (string | null | und
 }
 
 /** Catalog grouped by family, in FAMILIES order, each family sorted by name. */
-export function ingredientsByFamily(list: Ingredient[] = INGREDIENTS): { family: Family; items: Ingredient[] }[] {
+export function ingredientsByFamily(list: Ingredient[] = allIngredients()): { family: Family; items: Ingredient[] }[] {
   return FAMILIES.map((family) => ({
     family,
     items: list.filter((i) => i.family === family).sort((a, b) => a.name.localeCompare(b.name)),
