@@ -196,8 +196,8 @@ export interface CocktailDetail {
   /** The creator's display name (originals), for the credit. */
   creatorName: string | null;
   /**
-   * The viewer may edit it: one of our recipes, and not someone else's
-   * original (only the creator's household edits an original; RLS agrees).
+   * The viewer may edit it: one of our recipes, added by their household
+   * (RLS since migration 0017; so only the creator's household edits an original).
    */
   canEdit: boolean;
   /** Whoever added it is in the viewer's household (so they may mark it as an original). */
@@ -328,7 +328,7 @@ export function mapRowsToCocktailDetail(
     creatorName: isOriginal
       ? (creator?.display_name ?? (cocktailRow.added_by ? memberNames.get(cocktailRow.added_by) : undefined) ?? null)
       : null,
-    canEdit: source === "ours" && (!isOriginal || creatorInHousehold),
+    canEdit: source === "ours" && creatorInHousehold,
     addedByHousehold: creatorInHousehold,
     primarySpirits: cocktailRow.primary_spirits ?? [],
     glass: cocktailRow.glass,

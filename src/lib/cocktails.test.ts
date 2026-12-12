@@ -295,8 +295,8 @@ describe("mapRowsToCocktailDetail", () => {
     // Our own original (Genny's, viewed by her household): editable, and can be unmarked.
     const ours = mapRowsToCocktailDetail({ ...original, added_by: "t-gm" }, tasterRows, [], "h1");
     expect([ours.creatorName, ours.canEdit, ours.addedByHousehold]).toEqual(["Genny", true, true]);
-    // A friend's ordinary recipe stays editable, as before; Difford's never.
-    expect(mapRowsToCocktailDetail({ ...original, is_original: false }, tasterRows, [], "h1").canEdit).toBe(true);
+    // A friend's ordinary recipe isn't ours to edit either (0017); Difford's never.
+    expect(mapRowsToCocktailDetail({ ...original, is_original: false }, tasterRows, [], "h1").canEdit).toBe(false);
     expect(mapRowsToCocktailDetail(cocktailRow, tasterRows, [], "h1").canEdit).toBe(false);
   });
 

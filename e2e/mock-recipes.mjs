@@ -53,8 +53,8 @@ export function createRecipeMocks({ cocktails, tastings, tasters, accounts, bear
       return;
     }
     // RLS: rows that aren't ours (or anything, for non-tasters) just don't
-    // match, nor does someone else's original (migration 0025: only the
-    // creator's household edits it).
+    // match, nor does an original from another household (only the adding
+    // household edits a recipe, migration 0017).
     const householdOf = (id) => tasters.find((t) => t.id === id)?.household_id;
     const mayEdit = (c) => !c.is_original || (!!c.added_by && householdOf(c.added_by) === householdOf(taster));
     const matches = cocktails.filter((c) => taster && c.source === "ours" && eqFilter(url)(c) && (req.method !== "PATCH" || mayEdit(c)));
