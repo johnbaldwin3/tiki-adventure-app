@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeLeft, fractionLeft, isLow, lowThresholdMl, parseLevel, parsePercentLeft, parseSize, percentLeft, pourLines } from "./inventory";
+import { describeLeft, fractionLeft, isLow, lowThresholdMl, needsRestock, openNextBottle, parseLevel, parsePercentLeft, parseSize, parseSpares, percentLeft, pourLines, spareReady, sparesLabel, sparesOf } from "./inventory";
 
 describe("pourLines", () => {
   const painkiller = [
@@ -106,5 +106,44 @@ describe("editing one bottle", () => {
     expect(parsePercentLeft("101")).toBeNull();
     expect(parsePercentLeft("-5")).toBeNull();
     expect(parsePercentLeft("half")).toBeNull();
+  });
+});
+
+describe("spare bottles", () => {
+  const low = { sizeMl: 750, remainingMl: 75 };
+  const full = { sizeMl: 750, remainingMl: 750 };
+
+  it("counts spares, treating missing or odd values as none", () => {
+    expect(sparesOf(undefined)).toBe(0);
+    expect(sparesOf(low)).toBe(0);
+    expect(sparesOf({ ...low, spares: 2 })).toBe(2);
+    expect(sparesOf({ ...low, spares: -1 })).toBe(0);
+    expect(sparesLabel(1)).toBe("1 spare");
+    expect(sparesLabel(3)).toBe("3 spares");
+  });
+
+  it("a low bottle with a spare doesn't need buying, but is ready to swap", () => {
+    expect(needsRestock(low)).toBe(true);
+    expect(spareReady(low)).toBe(false);
+    expect(needsRestock({ ...low, spares: 1 })).toBe(false);
+    expect(spareReady({ ...low, spares: 1 })).toBe(true);
+    expect(spareReady({ ...full, spares: 1 })).toBe(false);
+    expect(needsRestock({ sizeMl: 750, remainingMl: null, spares: 0 })).toBe(false);
+  });
+
+  it("opening the next bottle uses one spare and refills a tracked bottle", () => {
+    expect(openNextBottle({ sizeMl: 750, remainingMl: 0, spares: 3 })).toEqual({ spares: 2, remainingMl: 750 });
+    expect(openNextBottle({ sizeMl: 750, remainingMl: null, spares: 1 })).toEqual({ spares: 0, remainingMl: null });
+    expect(openNextBottle(low)).toBeNull();
+  });
+
+  it("parses a typed spares count", () => {
+    expect(parseSpares("")).toBe(0);
+    expect(parseSpares(null)).toBe(0);
+    expect(parseSpares(" 2 ")).toBe(2);
+    expect(parseSpares("99")).toBe(99);
+    expect(parseSpares("100")).toBeNull();
+    expect(parseSpares("-1")).toBeNull();
+    expect(parseSpares("1.5")).toBeNull();
   });
 });

@@ -7,7 +7,7 @@ import { createSupabaseServerClient } from "./supabase-server";
 
 /** ingredient id -> exact bottle owned (or null if not specified). */
 export type Cabinet = Map<string, string | null>;
-/** ingredient id -> bottle size and how much is left (for tracked bottles). */
+/** ingredient id -> bottle size, how much is left (for tracked bottles) and sealed spares. */
 export type Inventory = Map<string, BottleLevel>;
 
 /**
@@ -19,7 +19,7 @@ export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: I
   const user = await getSignedInUser();
   if (!user?.taster) return null;
   const db = await createSupabaseServerClient();
-  const { data, error } = await db.from("cabinet_items").select("ingredient_id, bottle, size_ml, remaining_ml");
+  const { data, error } = await db.from("cabinet_items").select("ingredient_id, bottle, size_ml, remaining_ml, spares");
   if (error) throw new Error(`Failed to fetch cabinet: ${error.message}`);
   const cabinet: Cabinet = new Map();
   const inventory: Inventory = new Map();
@@ -29,11 +29,12 @@ export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: I
     bottle: string | null;
     size_ml: number | string | null;
     remaining_ml: number | string | null;
+    spares?: number | string | null;
   }[]) {
     if (!getIngredient(row.ingredient_id)) continue;
     cabinet.set(row.ingredient_id, row.bottle);
     // numeric columns: accept numbers or numeric strings
-    inventory.set(row.ingredient_id, { sizeMl: num(row.size_ml), remainingMl: num(row.remaining_ml) });
+    inventory.set(row.ingredient_id, { sizeMl: num(row.size_ml), remainingMl: num(row.remaining_ml), spares: num(row.spares) ?? 0 });
   }
   return { cabinet, inventory };
 });
