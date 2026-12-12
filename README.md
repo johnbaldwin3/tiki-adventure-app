@@ -193,6 +193,11 @@ in; see below.
   Either taster can edit one of our recipes; only the taster who added it
   can delete it (which also removes both tasters' ratings for it). The
   verified Top 100 and IBA drinks stay read-only (migration 0008: RLS + column grants).
+  **Member originals** (`cocktails.is_original`, migration 0025): a drink
+  someone made up themselves can be shared with every member, credited by
+  name (from `member_directory()`), and found under the **Originals** list
+  filter (`?show=originals`). Only the creator's household can edit an
+  original or change the mark; other members can read, rate and shop for it.
 - **Recipe from a menu (`/cocktails/new` → "From a menu")** -- type what a
   bar menu says (ingredients, no amounts), optionally the drink name, the
   bar, and/or a photo of the menu. The recipe helper works out plausible
@@ -413,6 +418,7 @@ review pass:
 37. ✅ Quicker bottle adds — scan a bottle's barcode with the phone camera (ZXing, works in iPhone Safari) or type its number; looked up in our own saved barcodes first, then Open Food Facts and UPCitemdb (free, no keys), and remembered once saved so the next scan is instant (migration 0022); typing a bottle name suggests saved bottles and catalog brands, and "Fill in the rest with AI" fills name, style and usual size
 38. ✅ Barcodes that stick — a scan nobody knows offers "snap the label" (the AI reads the photo) or typing its name, and saves the barcode with that bottle; any bottle's barcode can be added, changed or cleared on its edit page (scan or type), and adding a bottle by name or photo takes an optional barcode. Saved barcodes are shared, so later scans skip the AI (migration 0023 lets members remove a wrong one)
 39. ✅ Pick a drink — `/pick` lists what our bar can make now, then drinks one and two bottles away (each saying what's missing, with an add-to-shopping-list button), favourites first (untried drinks count as our average); filter by not tried / tried and base spirit, and "Pick one for us" picks a random ready drink; no database change
+40. ✅ Member originals — "Share a drink you made up" on Add a recipe (or tick "This is my own creation" on any recipe): an original is shared with every member (other recipes stay with your household and friends), credited "Original · by <name>" on the card and list, and listed under a new **Originals** filter (`?show=originals`); only the creator's household can edit it or change the mark, only the creator can delete it (migration 0025)
 
 ## Future ideas (not yet scheduled)
 

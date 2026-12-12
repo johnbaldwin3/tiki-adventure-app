@@ -52,6 +52,8 @@ export default async function EditRecipePage({
   // Difford's Top 100 and the IBA list are verified and read-only.
   if (!cocktail || cocktail.source !== "ours") notFound();
   if (!user.taster) redirect(`/cocktails/${slug}`);
+  // Someone else's original: theirs to change (RLS, migration 0025).
+  if (!cocktail.canEdit) redirect(`/cocktails/${slug}`);
   // If collections can't load, the form leaves them out (and saving leaves them as they are).
   const cols = await fetchCocktailCollections(cocktail.id).catch((err) => {
     console.error("edit recipe: failed to load collections", err);
@@ -73,6 +75,7 @@ export default async function EditRecipePage({
     sourceUrl: cocktail.sourceUrl ?? "",
     sourceNote: cocktail.sourceNote ?? "",
     isGuess: cocktail.isGuess,
+    isOriginal: cocktail.isOriginal,
     collections: cols?.mine.map((c) => c.id) ?? [],
   };
   const catalog = ingredientsByFamily().map((g) => ({
@@ -93,6 +96,7 @@ export default async function EditRecipePage({
         editSlug={slug}
         cancelHref={`/cocktails/${slug}`}
         collections={cols?.all.map((c) => ({ id: c.id, name: c.name })) ?? null}
+        originalChoice={cocktail.addedByHousehold}
       />
 
       {cocktail.addedBy !== user.taster.initials ? (

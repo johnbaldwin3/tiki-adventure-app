@@ -7,7 +7,7 @@
 //    points here in e2e) with canned structured answers;
 //  - a recipe web page (with schema.org JSON-LD) for the link import.
 
-export function createRecipeMocks({ cocktails, tastings, accounts, bearerEmail, readBody, sendJson, project }) {
+export function createRecipeMocks({ cocktails, tastings, tasters, accounts, bearerEmail, readBody, sendJson, project }) {
   function uniqueViolation(res, column) {
     sendJson(res, 409, { code: "23505", message: `duplicate key value violates unique constraint "cocktails_${column}_key"` });
   }
@@ -44,6 +44,7 @@ export function createRecipeMocks({ cocktails, tastings, accounts, bearerEmail, 
           source_url: null,
           source_note: null,
           is_guess: false,
+          is_original: false,
           ...row,
         });
         res.writeHead(201);
@@ -51,14 +52,23 @@ export function createRecipeMocks({ cocktails, tastings, accounts, bearerEmail, 
       });
       return;
     }
-    // RLS: rows that aren't ours (or anything, for non-tasters) just don't match.
-    const matches = cocktails.filter((c) => taster && c.source === "ours" && eqFilter(url)(c));
+    // RLS: rows that aren't ours (or anything, for non-tasters) just don't
+    // match, nor does someone else's original (migration 0025: only the
+    // creator's household edits it).
+    const householdOf = (id) => tasters.find((t) => t.id === id)?.household_id;
+    const mayEdit = (c) => !c.is_original || (!!c.added_by && householdOf(c.added_by) === householdOf(taster));
+    const matches = cocktails.filter((c) => taster && c.source === "ours" && eqFilter(url)(c) && (req.method !== "PATCH" || mayEdit(c)));
     if (req.method === "PATCH") {
       readBody(req).then((patch) => {
         if (patch.name && cocktails.some((c) => c.name === patch.name && !matches.includes(c))) {
           return uniqueViolation(res, "name");
         }
-        const allowed = ["name", "primary_spirits", "glass", "garnish", "method_summary", "ingredients", "source_url", "source_note", "is_guess"];
+        // Marking someone else's recipe as an original fails the policy's check.
+        if (patch.is_original === true && matches.some((c) => !mayEdit({ ...c, is_original: true }))) {
+          sendJson(res, 403, { code: "42501", message: 'new row violates row-level security policy for table "cocktails"' });
+          return;
+        }
+        const allowed = ["name", "primary_spirits", "glass", "garnish", "method_summary", "ingredients", "source_url", "source_note", "is_guess", "is_original"];
         for (const c of matches) for (const k of allowed) if (k in patch) c[k] = patch[k];
         sendJson(res, 200, matches.map((c) => project(c, select)));
       });

@@ -43,6 +43,8 @@ export interface RecipeDraft {
   sourceNote: string;
   /** A best guess (e.g. worked out from a menu description), not a tested recipe. */
   isGuess: boolean;
+  /** The member's own creation: shared with every member, credited to whoever added it. */
+  isOriginal: boolean;
   /** Collection ids it's in (checked against the real list on save). */
   collections: string[];
 }
@@ -60,6 +62,7 @@ export function emptyDraft(): RecipeDraft {
     sourceUrl: "",
     sourceNote: "",
     isGuess: false,
+    isOriginal: false,
     collections: [],
   };
 }
@@ -122,6 +125,7 @@ export function readRecipeForm(form: FormLike): RecipeDraft {
     sourceUrl: clean(form.get("sourceUrl"), LIMITS.sourceUrl),
     sourceNote: clean(form.get("sourceNote"), LIMITS.sourceNote),
     isGuess: form.get("isGuess") === "on",
+    isOriginal: form.get("isOriginal") === "on",
     collections: [
       ...new Set(
         (form.getAll?.("collection") ?? [])
@@ -191,6 +195,7 @@ export function toCocktailRow(d: RecipeDraft) {
     source_url: safeHttpUrl(d.sourceUrl),
     source_note: d.sourceNote || null,
     is_guess: d.isGuess,
+    is_original: d.isOriginal,
   };
 }
 

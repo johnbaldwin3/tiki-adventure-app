@@ -180,6 +180,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
     all: ingredientMatched.length,
     tasted: matchedTried,
     untasted: ingredientMatched.length - matchedTried,
+    originals: ingredientMatched.filter((c) => c.isOriginal).length,
   };
   const usageCounts: Record<string, number> = {};
   for (const ids of idsBySlug.values()) for (const id of ids) usageCounts[id] = (usageCounts[id] ?? 0) + 1;
@@ -248,7 +249,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
     // everywhere else (sorted by Difford's list).
     const showOurRank = filter === "tasted";
     const names = shortIngredientNames(c.ingredientTexts, c.ingredientIds);
-    const circle = showOurRank ? (c.rank ?? "–") : (c.diffordsRank ?? (c.source === "iba" ? "◆" : "★"));
+    const circle = showOurRank ? (c.rank ?? "–") : (c.diffordsRank ?? (c.source === "iba" ? "◆" : c.isOriginal ? "✦" : "★"));
     const circleLabel = showOurRank
       ? c.rank
         ? `Our rank ${c.rank}`
@@ -257,7 +258,9 @@ export default async function Page({ searchParams }: PageProps<"/">) {
         ? `Difford's rank ${c.diffordsRank}`
         : c.source === "iba"
           ? "IBA official cocktail"
-          : "Our recipe";
+          : c.isOriginal
+            ? "Member original"
+            : "Our recipe";
     return (
       <li key={c.slug}>
         <Link
@@ -288,6 +291,11 @@ export default async function Page({ searchParams }: PageProps<"/">) {
                 </span>
               )}
             </span>
+            {c.isOriginal && (
+              <span className="text-xs font-semibold text-coral-deep">
+                Original{c.creatorName ? ` · by ${c.creatorName}` : ""}
+              </span>
+            )}
             {names.length > 0 ? (
               <span className="line-clamp-2 text-xs text-ink-faint">
                 <span className="font-semibold text-ink-soft">
@@ -601,7 +609,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
             {q !== "" || ingredientIds.length > 0 || style.length > 0 || withoutIds.length > 0
               ? `${visible.length} ${visible.length === 1 ? "drink matches" : "drinks match"}${q !== "" ? ` “${q}”` : ""}${
                   ingredientIds.length > 0 ? (q !== "" ? " with those ingredients" : "") : ""
-                }${style.length > 0 && (q !== "" || ingredientIds.length > 0) ? " and styles" : ""}${filter === "tasted" ? " (tasted)" : filter === "untasted" ? " (not tried yet)" : ""}`
+                }${style.length > 0 && (q !== "" || ingredientIds.length > 0) ? " and styles" : ""}${filter === "tasted" ? " (tasted)" : filter === "untasted" ? " (not tried yet)" : filter === "originals" ? " (originals)" : ""}`
               : ""}
           </p>
           {q !== "" && (
@@ -616,7 +624,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
         </div>
 
         <nav aria-label="Filter cocktails" className="flex gap-2">
-          {LIST_FILTERS.map((f) => {
+          {LIST_FILTERS.filter((f) => f.value !== "originals").map((f) => {
             const active = f.value === filter;
             return (
               <Link
@@ -636,25 +644,41 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           })}
         </nav>
 
-        <nav aria-label="Sort drinks" className="-mt-1 flex items-center justify-end gap-1 text-xs">
-          <span className="mr-1 text-ink-soft">Sort:</span>
-          {SORTS.map((o) => {
-            const active = o.value === sort;
-            return (
-              <Link
-                key={o.value}
-                href={listHref({ c: cSlug, show: filter, ing: ingredientIds, match, not: withoutIds, q, style, sort: o.value })}
-                scroll={false}
-                aria-current={active ? "page" : undefined}
-                className={`rounded-full px-2.5 py-1 font-semibold ${
-                  active ? "bg-ink text-white" : "text-teal-deep underline-offset-2 hover:underline"
-                }`}
-              >
-                {o.label}
-              </Link>
-            );
-          })}
-        </nav>
+        <div className="-mt-1 flex flex-wrap items-center justify-between gap-2">
+          {/* Members' originals: a fourth list filter, here so the three main pills stay on one line on a phone. Tap again for all drinks. */}
+          <Link
+            href={listHref({ c: cSlug, show: filter === "originals" ? "all" : "originals", ing: ingredientIds, match, not: withoutIds, q, style, sort })}
+            scroll={false}
+            aria-current={filter === "originals" ? "page" : undefined}
+            className={`rounded-full px-3 py-1 text-xs font-semibold shadow-sm ${
+              filter === "originals"
+                ? "bg-coral-deep text-white"
+                : "border border-coral/30 bg-card text-coral-deep hover:bg-sand-deep"
+            }`}
+          >
+            <span aria-hidden="true">✦ </span>Originals{" "}
+            <span className={filter === "originals" ? "text-white/80" : "text-ink-faint"}>{counts.originals}</span>
+          </Link>
+          <nav aria-label="Sort drinks" className="flex items-center justify-end gap-1 text-xs">
+            <span className="mr-1 text-ink-soft">Sort:</span>
+            {SORTS.map((o) => {
+              const active = o.value === sort;
+              return (
+                <Link
+                  key={o.value}
+                  href={listHref({ c: cSlug, show: filter, ing: ingredientIds, match, not: withoutIds, q, style, sort: o.value })}
+                  scroll={false}
+                  aria-current={active ? "page" : undefined}
+                  className={`rounded-full px-2.5 py-1 font-semibold ${
+                    active ? "bg-ink text-white" : "text-teal-deep underline-offset-2 hover:underline"
+                  }`}
+                >
+                  {o.label}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
 
         <StyleFilter c={cSlug} q={q} show={filter} sort={sort} ing={ingredientIds} match={match} not={withoutIds} selected={style} counts={styleCounts} />
 
@@ -672,6 +696,17 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           resultCount={visible.length}
         />
 
+        {filter === "originals" && (
+          <p className="text-xs text-ink-soft">
+            Drinks members made up themselves, shared with everyone in the app.{" "}
+            {cabinet && (
+              <Link href="/cocktails/new?original=1" className="font-semibold text-teal underline underline-offset-2">
+                Share one of yours
+              </Link>
+            )}
+          </p>
+        )}
+
         {filter === "tasted" && sort === "ranked" && (
           <p className="text-xs text-ink-faint">
             Ranked by your household&apos;s average rating.
@@ -685,11 +720,11 @@ export default async function Page({ searchParams }: PageProps<"/">) {
               : style.length > 0
               ? `No drinks here match all of those styles${q !== "" ? ` and “${q}”` : ""}${
                   ingredientIds.length > 0 ? " with those ingredients" : ""
-                }${filter === "tasted" ? " among the tasted ones" : filter === "untasted" ? " among the ones not tried yet" : ""}. Try removing one.`
+                }${filter === "tasted" ? " among the tasted ones" : filter === "untasted" ? " among the ones not tried yet" : filter === "originals" ? " among the originals" : ""}. Try removing one.`
               : q !== "" && ingredientIds.length > 0
-              ? `No drinks match “${q}” with those ingredients${filter === "tasted" ? " among the tasted ones" : filter === "untasted" ? " among the ones not tried yet" : ""}.`
+              ? `No drinks match “${q}” with those ingredients${filter === "tasted" ? " among the tasted ones" : filter === "untasted" ? " among the ones not tried yet" : filter === "originals" ? " among the originals" : ""}.`
               : q !== ""
-              ? `No drinks match “${q}”${filter === "tasted" ? " among the tasted ones" : filter === "untasted" ? " among the ones not tried yet" : ""}.`
+              ? `No drinks match “${q}”${filter === "tasted" ? " among the tasted ones" : filter === "untasted" ? " among the ones not tried yet" : filter === "originals" ? " among the originals" : ""}.`
               : ingredientIds.length > 0
               ? `${
                   ingredientIds.length === 1
@@ -697,10 +732,12 @@ export default async function Page({ searchParams }: PageProps<"/">) {
                     : match === "all"
                       ? "No drinks here use all of those. Try “Any of these”, or remove one"
                       : "No drinks here use any of those"
-                }${filter === "tasted" ? " among the tasted ones" : filter === "untasted" ? " among the ones not tried yet" : ""}.`
+                }${filter === "tasted" ? " among the tasted ones" : filter === "untasted" ? " among the ones not tried yet" : filter === "originals" ? " among the originals" : ""}.`
               : filter === "untasted"
                 ? "You've tasted them all! 🎉"
-                : "Nothing here yet."}
+                : filter === "originals"
+                  ? "No originals yet. Made up a drink of your own? Use “Share a drink you made up” on Add a recipe."
+                  : "Nothing here yet."}
           </p>
         )}
 

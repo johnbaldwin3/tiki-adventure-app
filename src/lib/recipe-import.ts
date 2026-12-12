@@ -130,6 +130,7 @@ export function draftFromModel(raw: unknown, sourceUrl = ""): ImportResult | nul
       sourceUrl,
       sourceNote: str(r.sourceNote, LIMITS.sourceNote),
       isGuess: false,
+      isOriginal: false,
       collections: [],
     },
     warnings,
@@ -278,6 +279,7 @@ export function draftFromMenu(
       // Never a web citation: search results aren't the recipe we saved (the taster can paste one if it is).
       sourceUrl: "",
       isGuess: true,
+      isOriginal: false,
     },
     warnings: base.warnings,
     guess: { reasoning, basedOn, sources: opts.citations.slice(0, 5) },

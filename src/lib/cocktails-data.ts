@@ -35,10 +35,11 @@ export async function fetchCocktailRecords(): Promise<CocktailRecord[]> {
     { collections, memberships },
     styleOverrides,
     versions,
+    memberNames,
   ] = await Promise.all([
     db
       .from("cocktails")
-      .select("id, name, slug, diffords_rank, diffords_guide_url, primary_spirits, ingredients, source, is_guess")
+      .select("id, name, slug, diffords_rank, diffords_guide_url, primary_spirits, ingredients, source, is_guess, is_original, added_by")
       .order("diffords_rank", { ascending: true, nullsFirst: false }),
     // tastings has two keys to tasters (taster_id and entered_by, migration
     // 0016), so the embed must name the one it means or PostgREST refuses it.
@@ -59,6 +60,8 @@ export async function fetchCocktailRecords(): Promise<CocktailRecord[]> {
       console.error("cocktails: failed to load our versions", err);
       return new Map<string, DrinkVersions>();
     }),
+    // Names to credit members' originals: without them the credit is left off.
+    fetchMemberNames(db),
   ]);
 
   if (cocktailsError) {
@@ -73,7 +76,26 @@ export async function fetchCocktailRecords(): Promise<CocktailRecord[]> {
     collectionsByCocktail: collectionSlugsByCocktail(collections, memberships),
     styleOverrides,
     activeLines: new Map([...versions].flatMap(([id, v]) => (v.active ? [[id, v.active.ingredients] as const] : []))),
+    memberNames,
   });
+}
+
+/**
+ * Every member's display name by taster id (member_directory(), migration
+ * 0021), to credit originals made up by people outside the viewer's circle.
+ * Empty if the lookup fails: the credit is extra.
+ */
+async function fetchMemberNames(db: Awaited<ReturnType<typeof getReadClient>>): Promise<Map<string, string>> {
+  try {
+    const { data, error } = await db.rpc("member_directory");
+    if (error) throw new Error(error.message);
+    return new Map(
+      ((Array.isArray(data) ? data : []) as { id: string; display_name: string }[]).map((m) => [m.id, m.display_name])
+    );
+  } catch (err) {
+    console.error("cocktails: failed to load member names", err);
+    return new Map();
+  }
 }
 
 /**
@@ -88,7 +110,7 @@ export async function fetchCocktailBySlug(slug: string): Promise<CocktailDetail 
       db
         .from("cocktails")
         .select(
-          "id, name, slug, diffords_rank, diffords_guide_url, primary_spirits, glass, garnish, method_summary, ingredients, source, source_url, source_note, added_by, is_guess"
+          "id, name, slug, diffords_rank, diffords_guide_url, primary_spirits, glass, garnish, method_summary, ingredients, source, source_url, source_note, added_by, is_guess, is_original"
         )
         .eq("slug", slug)
         .maybeSingle(),
@@ -112,11 +134,16 @@ export async function fetchCocktailBySlug(slug: string): Promise<CocktailDetail 
   if (tastingsError) {
     throw new Error(`Failed to fetch tastings: ${tastingsError.message}`);
   }
+  const row = cocktailRow as RawCocktailDetailRow;
+  // An original by someone outside the viewer's circle: their name comes from the member list.
+  const creatorHidden =
+    row.is_original === true && !!row.added_by && !((tasterRows ?? []) as RawTasterRow[]).some((t) => t.id === row.added_by);
 
   return mapRowsToCocktailDetail(
-    cocktailRow as RawCocktailDetailRow,
+    row,
     (tasterRows ?? []) as RawTasterRow[],
     (tastingRows ?? []) as RawDetailTastingRow[],
-    people.me?.householdId ?? null
+    people.me?.householdId ?? null,
+    creatorHidden ? await fetchMemberNames(db) : new Map()
   );
 }

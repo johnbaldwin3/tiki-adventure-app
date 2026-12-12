@@ -19,6 +19,10 @@ export interface CocktailRecord extends TastingRecord {
   source: CocktailSource;
   /** One of our recipes that's a best guess (e.g. from a menu), not tested yet. */
   isGuess?: boolean;
+  /** A member's own creation, shared with every member (migration 0025). */
+  isOriginal?: boolean;
+  /** Who made an original up (display name), for its credit. */
+  creatorName?: string | null;
   /** Database id (joins collection memberships). */
   id?: string;
   /** Slugs of the collections it's in, in collection order. */
@@ -41,6 +45,8 @@ export interface RawCocktailRow {
   ingredients?: unknown;
   source?: string | null;
   is_guess?: boolean | null;
+  is_original?: boolean | null;
+  added_by?: string | null;
 }
 
 function toSource(value: unknown, diffordsRank: number | null): CocktailSource {
@@ -67,6 +73,8 @@ export interface RecordOptions {
   styleOverrides?: Map<string, StyleOverride[]>;
   /** "Our version" lines (a kept critique tweak), which replace the original's for bar/shopping/styles. */
   activeLines?: Map<string, Ingredient[]>;
+  /** Display names by taster id, to credit originals (member_directory). */
+  memberNames?: Map<string, string>;
 }
 
 /**
@@ -81,7 +89,13 @@ export interface RecordOptions {
 export function mapRowsToCocktailRecords(
   cocktailRows: RawCocktailRow[],
   tastingRows: RawTastingRow[],
-  { slots = [], collectionsByCocktail = new Map(), styleOverrides = new Map(), activeLines = new Map() }: RecordOptions = {}
+  {
+    slots = [],
+    collectionsByCocktail = new Map(),
+    styleOverrides = new Map(),
+    activeLines = new Map(),
+    memberNames = new Map(),
+  }: RecordOptions = {}
 ): CocktailRecord[] {
   const [slotA, slotB] = slots;
   const tastingsByCocktail = new Map<
@@ -127,6 +141,8 @@ export function mapRowsToCocktailRecords(
         ingredientIds: lines.map((i) => i.catalogId),
         source: toSource(c.source, c.diffords_rank),
         isGuess: c.is_guess === true,
+        isOriginal: c.is_original === true,
+        creatorName: c.is_original === true && c.added_by ? (memberNames.get(c.added_by) ?? null) : null,
         tried: t?.tried ?? false,
         triedBy: t?.triedBy ?? [],
         ratings: t?.ratings ?? {},
@@ -175,6 +191,17 @@ export interface CocktailDetail {
   addedBy: string | null;
   /** A best guess (e.g. from a menu), not a tested recipe. */
   isGuess: boolean;
+  /** A member's own creation, shared with every member (migration 0025). */
+  isOriginal: boolean;
+  /** The creator's display name (originals), for the credit. */
+  creatorName: string | null;
+  /**
+   * The viewer may edit it: one of our recipes, and not someone else's
+   * original (only the creator's household edits an original; RLS agrees).
+   */
+  canEdit: boolean;
+  /** Whoever added it is in the viewer's household (so they may mark it as an original). */
+  addedByHousehold: boolean;
   primarySpirits: string[];
   glass: string | null;
   garnish: string | null;
@@ -191,7 +218,6 @@ export interface RawCocktailDetailRow extends RawCocktailRow {
   source_url?: string | null;
   source_note?: string | null;
   added_by?: string | null;
-  is_guess?: boolean | null;
   glass: string | null;
   garnish: string | null;
   method_summary: string | null;
@@ -255,7 +281,9 @@ export function mapRowsToCocktailDetail(
   tasterRows: RawTasterRow[],
   tastingRows: RawDetailTastingRow[],
   /** The viewer's household; null when signed out (no one is listed). */
-  householdId: string | null
+  householdId: string | null,
+  /** Display names by taster id (member_directory), for an original's credit when its creator isn't otherwise visible. */
+  memberNames: Map<string, string> = new Map()
 ): CocktailDetail {
   const tastingByTaster = new Map(tastingRows.map((t) => [t.taster_id, t]));
   const mine = (t: RawTasterRow) => householdId !== null && t.household_id === householdId;
@@ -280,17 +308,28 @@ export function mapRowsToCocktailDetail(
       };
     });
 
+  const source = toSource(cocktailRow.source, cocktailRow.diffords_rank);
+  const isOriginal = source === "ours" && cocktailRow.is_original === true;
+  const creator = tasterRows.find((t) => t.id === cocktailRow.added_by);
+  const creatorInHousehold = !!creator && householdId !== null && creator.household_id === householdId;
+
   return {
     id: cocktailRow.id,
     name: cocktailRow.name,
     slug: cocktailRow.slug,
-    source: toSource(cocktailRow.source, cocktailRow.diffords_rank),
+    source,
     diffordsRank: cocktailRow.diffords_rank,
     diffordsGuideUrl: cocktailRow.diffords_guide_url,
     sourceUrl: cocktailRow.source_url ?? null,
     sourceNote: cocktailRow.source_note ?? null,
-    addedBy: tasterRows.find((t) => t.id === cocktailRow.added_by)?.initials ?? null,
+    addedBy: creator?.initials ?? null,
     isGuess: cocktailRow.is_guess === true,
+    isOriginal,
+    creatorName: isOriginal
+      ? (creator?.display_name ?? (cocktailRow.added_by ? memberNames.get(cocktailRow.added_by) : undefined) ?? null)
+      : null,
+    canEdit: source === "ours" && (!isOriginal || creatorInHousehold),
+    addedByHousehold: creatorInHousehold,
     primarySpirits: cocktailRow.primary_spirits ?? [],
     glass: cocktailRow.glass,
     garnish: cocktailRow.garnish,
