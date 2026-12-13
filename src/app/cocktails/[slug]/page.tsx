@@ -525,6 +525,16 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
           inventory={bar.inventory}
           made={typeof sp.made === "string" ? sp.made : undefined}
           pour={pour}
+          newlyTried={
+            pour && typeof sp.tried === "string"
+              ? sp.tried.split(".").filter((s) => /^[A-Z]{2,3}$/.test(s)).slice(0, 10)
+              : []
+          }
+          rateHref={
+            myInitials && cocktail.tasters.find((t) => t.initials === myInitials)?.rating == null
+              ? `/cocktails/${cocktail.slug}/tasting/${myInitials.toLowerCase()}`
+              : null
+          }
         />
       )}
 

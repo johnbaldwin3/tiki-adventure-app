@@ -48,6 +48,8 @@ export function MadeThis({
   made,
   pour,
   original,
+  newlyTried = [],
+  rateHref = null,
 }: {
   slug: string;
   servings: number;
@@ -58,6 +60,10 @@ export function MadeThis({
   pour: PourRecord | null;
   /** Viewing the original recipe of a drink that has "our version": pour the original's amounts. */
   original?: boolean;
+  /** ?tried= : initials this pour marked as having tried it (Undo takes it back). */
+  newlyTried?: string[];
+  /** Your tasting page, when you haven't rated this drink yet. */
+  rateHref?: string | null;
 }) {
   const tracked = lines.filter((l) => inventory.get(l.ingredientId)?.remainingMl != null);
   const untracked = lines.filter((l) => !tracked.includes(l));
@@ -106,12 +112,22 @@ export function MadeThis({
           ) : (
             <span className="mt-1 block text-ink-soft">None of its bottles are tracked, so nothing was counted down.</span>
           )}
+          {newlyTried.length > 0 && <span className="mt-1 block text-ink">Marked as tried.</span>}
         </FocusMessage>
+      )}
+      {pour && rateHref && (
+        <p className="mt-2 rounded-xl bg-sand-deep p-3 text-sm text-ink">
+          <span className="font-semibold">Needs your rating.</span> How was it?{" "}
+          <Link href={rateHref} className="font-semibold text-teal underline underline-offset-2">
+            Rate it
+          </Link>
+        </p>
       )}
       {pour && (
         <form action={undoPour} className="mt-1">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="pourId" value={pour.id} />
+          {newlyTried.length > 0 && <input type="hidden" name="untry" value={newlyTried.join(".")} />}
           <input type="hidden" name="servings" value={servings} />
           <SubmitButton pendingText="Undoing…" className="min-h-8 px-1 text-sm font-semibold text-teal underline underline-offset-2">
             Undo
