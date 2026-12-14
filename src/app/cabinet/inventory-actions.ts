@@ -16,6 +16,7 @@ import { MAX_SERVINGS } from "@/lib/amounts";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { normalizeBarcode } from "@/lib/barcode";
 import { forgetBarcode, rememberBarcode } from "@/lib/server/barcode-lookup";
+import { todayInEastern } from "@/lib/tasting-form";
 
 /**
  * Bar inventory actions: set a bottle's size and level, record "We made
@@ -266,8 +267,92 @@ export async function madeThis(formData: FormData): Promise<void> {
     console.error("madeThis failed", error);
     redirect(withParam(card, "made", "error"));
   }
+  // Making it means we've tried it: mark everyone in the household who
+  // hadn't yet, so the card stops saying "Not tasted yet" and asks for
+  // ratings. Best effort: the pour is already recorded either way.
+  const marked = await markHouseholdTried(db, cocktail.id, taster.id);
   revalidatePath("/cabinet");
-  redirect(`${withParam(card, "made", recorded)}#made`);
+  revalidatePath("/");
+  revalidatePath("/stats");
+  const back = withParam(card, "made", recorded);
+  redirect(`${marked.length > 0 ? withParam(back, "tried", marked.join(".")) : back}#made`);
+}
+
+type Db = Awaited<ReturnType<typeof createSupabaseServerClient>>;
+type HouseTaster = { id: string; initials: string };
+
+/** The signed-in taster's household (RLS lets them write these tastings, migration 0017). */
+async function householdTasters(db: Db, tasterId: string): Promise<HouseTaster[] | null> {
+  const { data, error } = await db.from("tasters").select("id, initials, household_id");
+  if (error) return null;
+  const rows = (data ?? []) as (HouseTaster & { household_id: string | null })[];
+  const house = rows.find((t) => t.id === tasterId)?.household_id ?? null;
+  return house === null ? [] : rows.filter((t) => t.household_id === house);
+}
+
+/**
+ * Marks each household taster who hasn't tried the drink as having tried it
+ * today, leaving any rating, notes or earlier date alone (like "we both
+ * tried it"). Returns the initials it marked, so Undo can put them back.
+ */
+async function markHouseholdTried(db: Db, cocktailId: string, tasterId: string): Promise<string[]> {
+  const house = await householdTasters(db, tasterId);
+  if (!house || house.length === 0) return [];
+  const { data, error } = await db.from("tastings").select("taster_id, tried, tasted_at").eq("cocktail_id", cocktailId);
+  if (error) {
+    console.error("madeThis: reading tastings failed", error);
+    return [];
+  }
+  const rows = (data ?? []) as { taster_id: string; tried: boolean; tasted_at: string | null }[];
+  const today = todayInEastern();
+  const marked: string[] = [];
+  for (const t of house) {
+    const row = rows.find((r) => r.taster_id === t.id);
+    if (row?.tried) continue;
+    const { error: upsertError } = await db
+      .from("tastings")
+      .upsert(
+        { cocktail_id: cocktailId, taster_id: t.id, tried: true, ...(row?.tasted_at ? {} : { tasted_at: today }) },
+        { onConflict: "cocktail_id,taster_id" }
+      );
+    if (upsertError) console.error("madeThis: marking tried failed", upsertError);
+    else marked.push(t.initials);
+  }
+  return marked;
+}
+
+/**
+ * Undo of a pour also takes back the "tried" it marked, but only for
+ * tasters who still have no rating or notes on it (else they did try it).
+ */
+async function unmarkHouseholdTried(db: Db, cocktailId: string, tasterId: string, initials: string[]): Promise<void> {
+  if (initials.length === 0) return;
+  const house = await householdTasters(db, tasterId);
+  const targets = (house ?? []).filter((t) => initials.includes(t.initials));
+  if (targets.length === 0) return;
+  const { data, error } = await db.from("tastings").select("taster_id, tried, rating, notes").eq("cocktail_id", cocktailId);
+  if (error) {
+    console.error("undoPour: reading tastings failed", error);
+    return;
+  }
+  const rows = (data ?? []) as { taster_id: string; tried: boolean; rating: number | string | null; notes: string | null }[];
+  for (const t of targets) {
+    const row = rows.find((r) => r.taster_id === t.id);
+    if (!row?.tried || row.rating !== null || (row.notes ?? "").trim() !== "") continue;
+    const { error: upsertError } = await db
+      .from("tastings")
+      .upsert({ cocktail_id: cocktailId, taster_id: t.id, tried: false, tasted_at: null }, { onConflict: "cocktail_id,taster_id" });
+    if (upsertError) console.error("undoPour: unmarking tried failed", upsertError);
+  }
+}
+
+/** "JB.GM" -> ["JB", "GM"]; anything odd is dropped. */
+function parseInitialsList(raw: FormDataEntryValue | null): string[] {
+  return String(raw ?? "")
+    .split(".")
+    .map((s) => s.toUpperCase())
+    .filter((s) => /^[A-Z]{2,3}$/.test(s))
+    .slice(0, 10);
 }
 
 export async function undoPour(formData: FormData): Promise<void> {
@@ -287,6 +372,13 @@ export async function undoPour(formData: FormData): Promise<void> {
   }
   // false: it was already undone (e.g. by the other taster, or a second tap).
   if (data !== true) redirect(`${withParam(card, "made", "gone")}#made`);
+  const untry = parseInitialsList(formData.get("untry"));
+  if (untry.length > 0) {
+    const cocktail = await fetchCocktailBySlug(slug).catch(() => null);
+    if (cocktail) await unmarkHouseholdTried(db, cocktail.id, taster.id, untry);
+    revalidatePath("/");
+    revalidatePath("/stats");
+  }
   revalidatePath("/cabinet");
   redirect(`${withParam(card, "made", "undone")}#made`);
 }

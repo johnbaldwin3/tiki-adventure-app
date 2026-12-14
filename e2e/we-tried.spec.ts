@@ -68,3 +68,37 @@ test("we tried it together: the other taster is asked for their rating, and eith
   await expect(card(page, "Genny")).toContainText("Entered by JB");
   await expectAccessible(page);
 });
+
+test("'We made this' marks the drink tried for us both and asks for my rating; Undo takes it back", async ({ page }) => {
+  await signIn(page, JOHN, "/cocktails/navy-grog");
+  await expect(card(page, "John")).toContainText("Not tasted yet");
+  await expect(card(page, "Genny")).toContainText("Not tasted yet");
+
+  const making = page.getByRole("region", { name: "Making it" });
+  await making.getByRole("button", { name: "We made this (1 drink)" }).click();
+  await expect(page).toHaveURL(/\/cocktails\/navy-grog\?made=[0-9a-f-]{36}&tried=JB\.GM#made$/);
+  await expect(page.getByRole("status").filter({ hasText: "Cheers!" })).toContainText("Marked as tried.");
+  await expect(card(page, "John")).toContainText("Tried — not rated yet");
+  await expect(card(page, "Genny")).toContainText("Tried — not rated yet");
+  await expect(making).toContainText("Needs your rating.");
+  await expectAccessible(page);
+
+  // Undo puts the drink back to untried (nobody rated it in between).
+  await making.getByRole("button", { name: "Undo" }).click();
+  await expect(page).toHaveURL(/\/cocktails\/navy-grog\?made=undone#made$/);
+  await expect(card(page, "John")).toContainText("Not tasted yet");
+  await expect(card(page, "Genny")).toContainText("Not tasted yet");
+
+  // Made again, then rated: the nudge goes and the rating stays put.
+  await making.getByRole("button", { name: "We made this (1 drink)" }).click();
+  await making.getByRole("link", { name: "Rate it" }).click();
+  await expect(page).toHaveURL(/\/cocktails\/navy-grog\/tasting\/jb$/);
+  await expect(page.getByRole("checkbox", { name: /I've tried this/ })).toBeChecked();
+  await page.getByLabel("Rating").fill("7.5");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(card(page, "John")).toContainText("7.5");
+  await page.goto("/cocktails/navy-grog");
+  await making.getByRole("button", { name: "We made this (1 drink)" }).click();
+  await expect(page).toHaveURL(/\/cocktails\/navy-grog\?made=[0-9a-f-]{36}#made$/); // nobody left to mark
+  await expect(making).not.toContainText("Needs your rating.");
+});
