@@ -26,7 +26,7 @@ function Tag({ children, tone }: { children: string; tone: "teal" | "coral" | "s
   return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tones[tone]}`}>{children}</span>;
 }
 
-function MemberLine({ m, bar }: { m: Member; bar?: Household["relation"] }) {
+function MemberLine({ m, bar, visible }: { m: Member; bar?: Household["relation"]; visible: boolean }) {
   return (
     <li className="flex items-center gap-3">
       <span
@@ -37,7 +37,18 @@ function MemberLine({ m, bar }: { m: Member; bar?: Household["relation"] }) {
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
-          <strong className="truncate text-ink">{m.displayName}</strong>
+          {visible ? (
+            // Ratings are visible for your household and friends (RLS), so their page is too.
+            <Link
+              href={`/tasters/${m.initials.toLowerCase()}`}
+              prefetch={false}
+              className="truncate font-bold text-teal-deep underline-offset-2 hover:underline"
+            >
+              {m.displayName}
+            </Link>
+          ) : (
+            <strong className="truncate text-ink">{m.displayName}</strong>
+          )}
           {m.relation === "me" && <Tag tone="teal">You</Tag>}
           {m.isAdmin && <Tag tone="coral">Admin</Tag>}
           {bar === "friend" && <Tag tone="sand">Friend</Tag>}
@@ -88,7 +99,7 @@ export default async function MembersPage() {
                 )}
                 <ul className="flex flex-col gap-3">
                   {h.members.map((m) => (
-                    <MemberLine key={m.id} m={m} bar={shared ? undefined : h.relation} />
+                    <MemberLine key={m.id} m={m} bar={shared ? undefined : h.relation} visible={h.relation !== "member"} />
                   ))}
                 </ul>
               </li>

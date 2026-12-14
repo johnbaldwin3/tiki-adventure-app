@@ -190,7 +190,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     icon: "📊",
     title: "Stats",
     summary: "How far through the list you are, favorites, and where tastes differ.",
-    tips: [<>Find it at {b("See all our stats")} on the home page.</>],
+    tips: [
+      <>Find it at {b("See all our stats")} on the home page.</>,
+      <>
+        Tap someone&apos;s average on the home page (or their name on The family) to see every drink they&apos;ve rated, the
+        spirits, styles and ingredients they like best, and a few drinks to make for them from your bar.
+      </>,
+    ],
     link: { href: "/stats", label: "See the stats" },
   },
   {
