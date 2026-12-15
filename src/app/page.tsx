@@ -234,6 +234,8 @@ export default async function Page({ searchParams }: PageProps<"/">) {
       icon: i === 0 ? "🥃" : "🍸",
       label: `${p.displayName}'s average`,
       value: (i === 0 ? summary.aAverage : summary.bAverage) ?? "—",
+      // Their ratings page, scoped like the tile (to the chosen collection).
+      href: `/tasters/${p.initials.toLowerCase()}${cSlug ? `?c=${encodeURIComponent(cSlug)}` : ""}`,
     })),
   ];
   // "JB & GM's home bar".
@@ -415,20 +417,35 @@ export default async function Page({ searchParams }: PageProps<"/">) {
           aria-label="Progress summary"
           className="grid grid-cols-2 gap-3"
         >
-          {kpis.map((item) => (
-            <div
-              key={item.label}
-              className="rounded-2xl border border-teal/15 bg-sand-deep p-3 shadow-sm"
-            >
-              <p aria-hidden="true" className="text-lg leading-none">
-                {item.icon}
-              </p>
-              <p className="mt-1.5 text-xs font-semibold uppercase tracking-wide text-teal">
-                {item.label}
-              </p>
-              <p className="text-xl font-bold text-teal-deep">{item.value}</p>
-            </div>
-          ))}
+          {kpis.map((item) => {
+            const body = (
+              <>
+                <p aria-hidden="true" className="flex items-start justify-between text-lg leading-none">
+                  {item.icon}
+                  {"href" in item && <span className="text-base text-teal">›</span>}
+                </p>
+                <p className="mt-1.5 text-xs font-semibold uppercase tracking-wide text-teal">
+                  {item.label}
+                </p>
+                <p className="text-xl font-bold text-teal-deep">{item.value}</p>
+              </>
+            );
+            const tile = "rounded-2xl border border-teal/15 bg-sand-deep p-3 shadow-sm";
+            return "href" in item ? (
+              <Link
+                key={item.label}
+                href={item.href}
+                prefetch={false}
+                className={`${tile} block transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal`}
+              >
+                {body}
+              </Link>
+            ) : (
+              <div key={item.label} className={tile}>
+                {body}
+              </div>
+            );
+          })}
         </section>
         ) : null}
         <div className="flex flex-wrap justify-end gap-x-2">

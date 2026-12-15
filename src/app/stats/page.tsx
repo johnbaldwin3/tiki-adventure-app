@@ -81,7 +81,9 @@ function TasterTile({ initials, name, stats }: { initials: string; name: string;
   return (
     <div className="rounded-2xl border border-teal/15 bg-sand-deep p-3 shadow-sm">
       <p className="text-xs font-semibold uppercase tracking-wide text-teal">
-        {name}&apos;s average
+        <Link href={`/tasters/${initials.toLowerCase()}`} prefetch={false} className="underline-offset-2 hover:underline">
+          {name}&apos;s average <span aria-hidden="true">›</span>
+        </Link>
       </p>
       <p className="text-2xl font-bold text-teal-deep">{stats.average ?? "—"}</p>
       <p className="text-xs text-ink-soft">
