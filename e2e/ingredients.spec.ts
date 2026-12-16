@@ -55,9 +55,25 @@ test("recipe card ingredients link to their ingredient page", async ({ page }) =
     .getByRole("region", { name: "Ingredients" })
     .getByRole("link", { name: "Navy rum (ideally 54.5% alc./vol.)", exact: true })
     .click();
-  await expect(page).toHaveURL(/\/ingredients\/navy-rum$/);
+  await expect(page).toHaveURL(/\/ingredients\/navy-rum\?from=tiki-max$/);
   await expect(page.getByText("Pusser's Gunpowder Proof (54.5%)")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Tiki Max/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Tiki Max/ }).first()).toBeVisible();
+
+  // And straight back to the recipe.
+  await page.getByRole("link", { name: "Back to Tiki Max" }).click();
+  await expect(page).toHaveURL(/\/cocktails\/tiki-max$/);
+});
+
+test("back to the recipe keeps the batch size; without a recipe it's just All ingredients", async ({ page }) => {
+  await page.goto("/cocktails/zombie?serves=2");
+  await page.getByRole("region", { name: "Ingredients" }).locator('a[href^="/ingredients/aged-jamaican-rum"]').first().click();
+  await expect(page).toHaveURL(/\/ingredients\/aged-jamaican-rum\?from=zombie&serves=2$/);
+  await page.getByRole("link", { name: "Back to Zombie" }).click();
+  await expect(page).toHaveURL(/\/cocktails\/zombie\?serves=2$/);
+
+  await page.goto("/ingredients/aged-jamaican-rum?from=..%2F..%2Fevil");
+  await expect(page.getByRole("link", { name: /Back to/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "All ingredients" })).toBeVisible();
 });
 
 test("a staple ingredient says so", async ({ page }) => {

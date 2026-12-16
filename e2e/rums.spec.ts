@@ -128,3 +128,23 @@ test("check a bottle by name or photo, and label our bar's rum with its number",
     page.getByRole("region", { name: "Our rums" }).getByRole("listitem").filter({ hasText: "Mystery Estate 6 Year" })
   ).toContainText("Number from: its style");
 });
+
+test("an ingredient page lists what in our bar matches, including rums with the same number", async ({ page }) => {
+  // Bar from the test above: Pusser's (navy rum, book number 3) and Mystery Estate 6 Year (dark rum, ≈5).
+  await signIn(page, JOHN, "/ingredients/navy-rum");
+  let bar = page.getByRole("region", { name: "In our bar" });
+  await expect(bar).toContainText("Pusser's Gunpowder Proof");
+  await expect(bar).toContainText("Exact style");
+
+  // Not in our bar, but Pusser's carries the same number (3) as this style's closest match.
+  await page.goto("/ingredients/aged-jamaican-rum?from=zombie");
+  bar = page.getByRole("region", { name: "In our bar" });
+  await expect(bar.getByRole("link", { name: "Pusser's Gunpowder Proof" })).toHaveAttribute("href", "/ingredients/navy-rum?from=zombie");
+  await expect(bar).toContainText("same Smuggler's Cove number");
+  await expect(bar).not.toContainText("Mystery Estate");
+  await expectAccessible(page);
+
+  // Nothing matches.
+  await page.goto("/ingredients/orgeat-syrup");
+  await expect(page.getByRole("region", { name: "In our bar" })).toContainText("Nothing in our bar matches this yet.");
+});

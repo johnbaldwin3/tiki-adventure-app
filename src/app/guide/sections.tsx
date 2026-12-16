@@ -59,7 +59,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     summary: "Each recipe card has everything you need to make the drink.",
     tips: [
       <>Make it for more people with {b("1× to 8×")}, and switch amounts between as written, fl oz and ml.</>,
-      <>Glass, garnish and method are under the ingredients. Tap an ingredient for what it is and bottles to look for.</>,
+      <>Glass, garnish and method are under the ingredients. Tap an ingredient for what it is, what in your bar matches (for rums, bottles with the same Smuggler&apos;s Cove number count too) and bottles to look for; {b("Back to")} the drink takes you straight back.</>,
       <>When you&apos;re signed in, the card says {b("We can make this")} or what&apos;s missing from your bar, with a button to add the missing bits to the shopping list.</>,
       <>Every recipe credits and links to where it came from (Difford&apos;s Guide, the IBA, or a book).</>,
     ],
