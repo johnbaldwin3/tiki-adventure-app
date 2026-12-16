@@ -29,6 +29,7 @@ import { getIngredient, resolveLine } from "@/lib/ingredients";
 import { RumBadge } from "@/components/rum-badge";
 import { findBottle, styleCategory } from "@/lib/rum-numbers";
 import { SLUG_PATTERN } from "@/lib/slug";
+import { ingredientHref } from "@/lib/recipe-return";
 import { OrderDrink } from "@/components/order-drink";
 import { appLinkOrigin } from "@/lib/site-origin";
 import { averageRating, rankCocktails } from "@/lib/tasting";
@@ -71,12 +72,12 @@ function formatDate(iso: string): string {
 }
 
 /** Recipe wording, linked to its ingredient page (style, brands to buy, other drinks). */
-function IngredientText({ text, catalogId }: { text: string; catalogId: string | null }) {
+function IngredientText({ text, catalogId, from, serves }: { text: string; catalogId: string | null; from: string; serves: number }) {
   const resolved = resolveLine(text, catalogId);
   if (!resolved) return <span className="text-ink">{text}</span>;
   return (
     <Link
-      href={`/ingredients/${resolved.ingredient.id}`}
+      href={ingredientHref(resolved.ingredient.id, from, serves)}
       prefetch={false}
       className="text-ink underline decoration-teal/40 decoration-1 underline-offset-4 hover:decoration-teal"
     >
@@ -424,7 +425,7 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
                     {shown.note && <span className="text-xs font-normal text-ink-soft">{shown.note}</span>}
                   </span>
                   <span className="flex flex-wrap items-baseline gap-1.5">
-                    <IngredientText text={ing.ingredient} catalogId={ing.catalogId} />
+                    <IngredientText text={ing.ingredient} catalogId={ing.catalogId} from={cocktail.slug} serves={servings} />
                     {(() => {
                       // A bottle named in the recipe that the book lists; else the line's style.
                       const listed = findBottle(ing.ingredient);
@@ -472,7 +473,7 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
                 {missing.map((id, i) => (
                   <span key={id}>
                     {i > 0 && ", "}
-                    <Link href={`/ingredients/${id}`} prefetch={false} className="font-semibold underline underline-offset-2">
+                    <Link href={ingredientHref(id, cocktail.slug, servings)} prefetch={false} className="font-semibold underline underline-offset-2">
                       {getIngredient(id)?.name ?? id}
                     </Link>
                   </span>

@@ -7,7 +7,9 @@ import { fetchCabinet, fetchShoppingList } from "@/lib/cabinet-data";
 import { ShoppingButton, ShoppingStatus } from "@/components/shopping-button";
 import { aliasesFor, getIngredient, resolveLine } from "@/lib/ingredients";
 import { RumBadge } from "@/components/rum-badge";
-import { findBottle, styleCategory } from "@/lib/rum-numbers";
+import { barRumCategory, findBottle, styleCategory } from "@/lib/rum-numbers";
+import { fetchBarRums } from "@/lib/rum-bar-data";
+import { recipeReturn } from "@/lib/recipe-return";
 import { listHref } from "@/lib/list";
 import { byListOrder } from "@/lib/order";
 import { totalWineSearchUrl, WINEXPRESS } from "@/lib/stores";
@@ -30,11 +32,29 @@ function noBrandsNote(family: string): string {
   return "Hard to find — check the original Difford's recipe for guidance.";
 }
 
+/** Other rums in our bar with this Smuggler's Cove number (a failed read just shows none). */
+async function barRumsInCategory(id: string, categoryId: string) {
+  try {
+    const rums = (await fetchBarRums()) ?? [];
+    return rums.flatMap((r) => {
+      if (r.ingredientId === id) return [];
+      const c = barRumCategory(r.ingredientId, r.bottle, r.rumCategory, r.rumCategoryBasis);
+      return c && c.category.id === categoryId ? [{ ...r, category: c.category, approx: c.approx }] : [];
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("ingredient page: failed to load our rums", err);
+    return [];
+  }
+}
+
 export default async function IngredientPage({ params, searchParams }: PageProps<"/ingredients/[id]">) {
   const { id } = await params;
-  const { shopping } = await searchParams;
+  const sp = await searchParams;
+  const { shopping } = sp;
   const ingredient = getIngredient(id);
   if (!ingredient) notFound();
+  const back = recipeReturn(sp);
 
   // Started now so it loads alongside the drinks below.
   const cabinetPromise = fetchCabinet().catch((err) => {
@@ -71,14 +91,29 @@ export default async function IngredientPage({ params, searchParams }: PageProps
   const owned = cabinet?.has(id) ?? false;
   const rum = styleCategory(id);
 
+  // What in our bar answers for this ingredient: the style itself, plus (for
+  // rums) any other bar rum with the same Smuggler's Cove number.
+  const sameNumber = rum && cabinet ? await barRumsInCategory(id, rum.category.id) : [];
+  const backDrink = back ? drinks?.find((d) => d.slug === back.slug) : undefined;
+
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-5 px-4 pb-8 pt-6 sm:max-w-lg">
-      <Link
-        href="/ingredients"
-        className="inline-flex w-fit items-center gap-1 px-1 text-sm font-semibold text-teal underline-offset-2 hover:underline"
-      >
-        <span aria-hidden="true">←</span> All ingredients
-      </Link>
+      <nav aria-label="Back" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {back && (
+          <Link
+            href={back.href}
+            className="inline-flex w-fit items-center gap-1 px-1 text-sm font-semibold text-teal underline-offset-2 hover:underline"
+          >
+            <span aria-hidden="true">←</span> Back to {backDrink ? backDrink.name : "the recipe"}
+          </Link>
+        )}
+        <Link
+          href="/ingredients"
+          className={`inline-flex w-fit items-center gap-1 px-1 text-sm font-semibold underline-offset-2 hover:underline ${back ? "text-ink-soft" : "text-teal"}`}
+        >
+          {!back && <span aria-hidden="true">←</span>} All ingredients
+        </Link>
+      </nav>
 
       <header className="bar-header relative overflow-hidden rounded-3xl px-5 py-6 text-white shadow-lg">
         <p className="relative text-xs font-semibold uppercase tracking-[0.2em] text-white/80">{ingredient.family}</p>
@@ -97,7 +132,7 @@ export default async function IngredientPage({ params, searchParams }: PageProps
 
       <ShoppingStatus status={shopping} />
       {cabinet && list && !owned && !ingredient.staple && (
-        <ShoppingButton ids={[id]} onList={list.has(id)} returnTo={`/ingredients/${id}`} />
+        <ShoppingButton ids={[id]} onList={list.has(id)} returnTo={`/ingredients/${id}${back?.query ?? ""}`} />
       )}
 
       {ingredient.description && (
@@ -119,6 +154,52 @@ export default async function IngredientPage({ params, searchParams }: PageProps
               All the rum numbers and the bottle checker
             </Link>
           </p>
+        </section>
+      )}
+
+      {cabinet && !ingredient.staple && (
+        <section aria-labelledby="bar-heading" className="rounded-2xl bg-card p-4 shadow-sm">
+          <h2 id="bar-heading" className="text-sm font-bold uppercase tracking-wide text-ink-soft">
+            In our bar
+          </h2>
+          {owned || sameNumber.length > 0 ? (
+            <ul className="mt-2 flex flex-col divide-y divide-teal/10">
+              {owned && (
+                <li className="flex items-center gap-3 py-2 text-sm text-ink">
+                  <span className="min-w-0 flex-1 font-semibold">
+                    <span aria-hidden="true" className="text-teal">✓ </span>
+                    {cabinet.get(id) ?? ingredient.name}
+                  </span>
+                  <span className="shrink-0 rounded-full bg-teal-deep px-2.5 py-1 text-xs font-bold text-white">Exact style</span>
+                </li>
+              )}
+              {sameNumber.map((r) => (
+                <li key={r.ingredientId} className="flex items-center gap-3 py-2 text-sm text-ink">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <Link
+                      href={`/ingredients/${r.ingredientId}${back?.query ?? ""}`}
+                      prefetch={false}
+                      className="font-semibold underline decoration-teal/40 underline-offset-4 hover:decoration-teal"
+                    >
+                      {r.bottle ?? r.styleName}
+                    </Link>
+                    {r.bottle && <span className="text-xs text-ink-faint">{r.styleName}</span>}
+                  </span>
+                  <span className="shrink-0">
+                    <RumBadge category={r.category} approx={r.approx} compact />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm italic text-ink-faint">Nothing in our bar matches this yet.</p>
+          )}
+          {sameNumber.length > 0 && (
+            <p className="mt-3 text-xs text-ink-faint">
+              {owned ? "Also in our bar with" : "Not this exact style, but in our bar with"} the same Smuggler&apos;s Cove number,
+              so {sameNumber.length === 1 ? "it should" : "they should"} work in its place.
+            </p>
+          )}
         </section>
       )}
 

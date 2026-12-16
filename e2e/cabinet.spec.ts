@@ -208,7 +208,7 @@ test("shopping list: add missing, see what it unlocks, got it, remove", async ({
 
   // An ingredient we already have offers no add button.
   await page.goto("/ingredients/navy-rum");
-  await expect(page.getByText(/In our bar/)).toBeVisible();
+  await expect(page.getByText(/In our bar/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Add to shopping list/ })).toHaveCount(0);
 
   // Clean up so reruns start empty.
