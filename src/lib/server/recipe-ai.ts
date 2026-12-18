@@ -66,6 +66,9 @@ const RECIPE_TASK: ModelTask = {
   schemaName: "cocktail_recipe",
   schema: RECIPE_JSON_SCHEMA,
   label: "The recipe helper",
+  // Counts Gemini's thinking too: at 2000 a busy recipe photo ran out mid-answer
+  // (finish: length, Dec 2026). Only tokens actually used are billed.
+  maxTokens: 8000,
 };
 
 /** One structured-output call to the model (text and/or an image). Also used by the bottle/receipt scanner. */
@@ -272,7 +275,7 @@ export async function guessFromMenu(input: {
     schemaName: "menu_recipe",
     schema: MENU_JSON_SCHEMA,
     label: "The recipe helper",
-    maxTokens: 2500,
+    maxTokens: 8000,
     webSearch: input.webSearch,
   });
   return draftFromMenu(json, { place: input.place, knownNames: new Map(input.library.map((r) => [r.name, r.slug])), citations });
