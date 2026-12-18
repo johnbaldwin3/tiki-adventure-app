@@ -24,7 +24,7 @@ test("an IBA drink: credited, in ml as IBA writes it, in Classics and Prohibitio
   await expect(page.getByText("IBA official cocktail · The Unforgettables")).toBeVisible();
   const ingredients = page.getByRole("region", { name: "Ingredients" });
   await expect(ingredients.getByText("50 ml")).toBeVisible();
-  await expect(ingredients.getByRole("link", { name: "Cognac", exact: true }).first()).toHaveAttribute("href", "/ingredients/cognac");
+  await expect(ingredients.getByRole("link", { name: "Cognac", exact: true }).first()).toHaveAttribute("href", "/ingredients/cognac?from=sidecar");
   await expect(page.getByRole("link", { name: /see IBA's page/ })).toHaveAttribute(
     "href",
     "https://iba-world.com/iba-cocktail/sidecar/"
