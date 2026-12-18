@@ -22,6 +22,8 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // Next.js resolves "server-only" itself; unit tests of server modules get its no-op build.
+      "server-only": path.resolve(__dirname, "./node_modules/next/dist/compiled/server-only/empty.js"),
     },
   },
 });

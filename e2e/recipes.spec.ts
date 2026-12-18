@@ -83,7 +83,7 @@ test("paste text: the helper drafts it, we review and save", async ({ page }) =>
   await expect(page.getByText("Mint sprig and a paper umbrella")).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Ingredients" }).getByRole("listitem").getByRole("link", { name: "Navy rum", exact: true })
-  ).toHaveAttribute("href", "/ingredients/navy-rum");
+  ).toHaveAttribute("href", "/ingredients/navy-rum?from=test-swizzle");
   // Its ingredients are understood by our bar.
   await expect(page.getByText(/Missing from our bar:.*Navy rum/)).toBeVisible();
   await expect(page.getByText(/Added by us/)).toBeVisible();
