@@ -5,6 +5,9 @@ import { FocusMessage } from "./focus-message";
 const pill =
   "inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold";
 
+/** The same control as a text link. */
+export const quietLink = "py-1 text-xs font-semibold text-teal underline-offset-2 hover:underline";
+
 /**
  * Add-to / on-the-shopping-list control for one or more ingredients. A plain
  * form, so it works without JavaScript; the action redirects back to
@@ -16,6 +19,7 @@ export function ShoppingButton({
   returnTo,
   label = "Add to shopping list",
   itemName,
+  quiet = false,
 }: {
   ids: string[];
   onList: boolean;
@@ -23,6 +27,8 @@ export function ShoppingButton({
   label?: string;
   /** For screen readers when several buttons share a page, e.g. "Falernum". */
   itemName?: string;
+  /** Plain text links instead of pills, for rows in a long list. */
+  quiet?: boolean;
 }) {
   // With several buttons on a page, the item name goes in the accessible name.
   const named = (visible: string) =>
@@ -33,7 +39,7 @@ export function ShoppingButton({
         <Link
           href="/shopping"
           aria-label={named("On the shopping list")}
-          className={`${pill} border border-teal/30 bg-sand text-teal-deep`}
+          className={quiet ? quietLink : `${pill} border border-teal/30 bg-sand text-teal-deep`}
         >
           <span aria-hidden="true">✓</span> On the shopping list
         </Link>
@@ -45,7 +51,7 @@ export function ShoppingButton({
           <button
             type="submit"
             aria-label={named("Remove")}
-            className={`${pill} text-ink-soft underline underline-offset-2`}
+            className={quiet ? "py-1 text-xs font-semibold text-ink-soft underline underline-offset-2" : `${pill} text-ink-soft underline underline-offset-2`}
           >
             Remove
           </button>
@@ -62,7 +68,7 @@ export function ShoppingButton({
       <button
         type="submit"
         aria-label={named(label)}
-        className={`${pill} bg-teal-deep text-white shadow-sm`}
+        className={quiet ? quietLink : `${pill} bg-teal-deep text-white shadow-sm`}
       >
         <span aria-hidden="true">+</span> {label}
       </button>

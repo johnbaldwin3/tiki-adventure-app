@@ -6,7 +6,7 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { safeNextPath } from "@/lib/auth/validate";
 import { getIngredient } from "@/lib/ingredients";
 import { withParam } from "@/lib/shopping";
-import { MAX_SPARES } from "@/lib/inventory";
+import { buyMore } from "@/lib/inventory";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 /**
@@ -79,13 +79,22 @@ export async function removeFromShopping(formData: FormData): Promise<void> {
   done(returnTo, "removed");
 }
 
-/** "Got it": into the bar (keeping any bottle already noted there; a tracked bottle gets a spare, or is refilled if it was empty), off the list. */
+/** "Got it": into the bar (keeping any bottle already noted there; if we have one already, the new one is a spare, or the open bottle if ours was finished), off the list. */
 export async function boughtShoppingItem(formData: FormData): Promise<void> {
   const returnTo = safeNextPath(String(formData.get("returnTo") ?? "/shopping"));
   const taster = await requireTaster(returnTo);
   const ids = listedIds(formData);
   if (ids.length === 0) redirect(withParam(returnTo, "shopping", "error"));
   const db = await createSupabaseServerClient();
+  // What we already have, read before the add below puts the rest on the shelf.
+  const { data: owned, error: readError } = await db
+    .from("cabinet_items")
+    .select("ingredient_id, size_ml, remaining_ml, spares")
+    .in("ingredient_id", ids);
+  if (readError) {
+    console.error("boughtShoppingItem: read failed", readError);
+    redirect(withParam(returnTo, "shopping", "error"));
+  }
   const { error: addError } = await db
     .from("cabinet_items")
     .upsert(
@@ -96,28 +105,24 @@ export async function boughtShoppingItem(formData: FormData): Promise<void> {
     console.error("boughtShoppingItem: cabinet add failed", addError);
     redirect(withParam(returnTo, "shopping", "error"));
   }
-  // A new bottle of something we track: if the open bottle is finished it
-  // becomes the open one (full); if there's still some left, it waits as a spare.
-  const { data: tracked } = await db
-    .from("cabinet_items")
-    .select("ingredient_id, size_ml, remaining_ml, spares")
-    .in("ingredient_id", ids)
-    .not("remaining_ml", "is", null)
-    .not("size_ml", "is", null);
-  for (const row of (
-    (tracked ?? []) as { ingredient_id: string; size_ml: number | string | null; remaining_ml: unknown; spares?: number | string | null }[]
-  ).filter((r) => ids.includes(r.ingredient_id) && r.size_ml != null && r.remaining_ml != null)) {
-    const spares = Number(row.spares ?? 0) || 0;
-    const finished = Number(row.remaining_ml) <= 0;
+  const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+  for (const row of (owned ?? []) as {
+    ingredient_id: string;
+    size_ml: number | string | null;
+    remaining_ml: number | string | null;
+    spares: number | string | null;
+  }[]) {
+    // Null: already at the most spares we count, so there's nothing to change.
+    const next = buyMore({ sizeMl: num(row.size_ml), remainingMl: num(row.remaining_ml), spares: num(row.spares) ?? 0 }, 1);
+    if (!next) continue;
     const { error } = await db
       .from("cabinet_items")
-      .update(
-        finished || spares >= MAX_SPARES
-          ? { remaining_ml: Number(row.size_ml), updated_by: taster.id }
-          : { spares: spares + 1, updated_by: taster.id }
-      )
+      .update({ spares: next.spares, remaining_ml: next.remainingMl, updated_by: taster.id })
       .eq("ingredient_id", row.ingredient_id);
-    if (error) console.error("boughtShoppingItem: refill failed", error);
+    if (error) {
+      console.error("boughtShoppingItem: adding a bottle failed", error);
+      redirect(withParam(returnTo, "shopping", "error"));
+    }
   }
   const { error: removeError } = await db.from("shopping_items").delete().in("ingredient_id", ids);
   if (removeError) {

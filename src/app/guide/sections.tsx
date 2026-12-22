@@ -100,6 +100,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>No photo? {b("Type in a bottle")}: tap a match as you type, or let the AI helper fill in the name, style and size.</>,
       <>The page shows what you can make tonight, and {b("Buy next")}: single bottles that would unlock the most new drinks.</>,
       <>Want it to keep count? Set each bottle&apos;s size and how full it is, and it warns you when something is {b("running low")}.</>,
+      <>Bought more of something? Tap {b("Bought it")} on the bottle, say how many, then {b("Add to our bar")}. They wait as spares behind the open one.</>,
       <>Tap {b("Edit")} next to any bottle to change what it is, its name, size or how much is left, or to remove it. {b("Clear our bar and start fresh")} empties the whole shelf.</>,
     ],
     link: { href: "/cabinet", label: "Open our bar" },
@@ -132,7 +133,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     title: "Shopping list",
     summary: "One list for your bar, filled from anywhere in the app.",
     tips: [
-      <>Add from a recipe card, an ingredient page or {b("Buy next")}.</>,
+      <>Add from a recipe card, an ingredient page, {b("Buy next")} or any bottle in your bar.</>,
       <>Each item shows what it would let you make, and bottles to look for, with store links.</>,
       <>Bought it? {b("Got it")} moves it into your bar.</>,
     ],

@@ -17,7 +17,7 @@ export interface ShoppingItemSummary<D extends CabinetDrink = CabinetDrink> {
   completes: D[];
   /** How many of the drinks need this ingredient at all (that we can't already make). */
   usedBy: number;
-  /** We have it, but it's running low: buying another bottle. */
+  /** We have it already: buying another bottle. */
   restock: boolean;
 }
 
@@ -31,19 +31,18 @@ const byTriedThenRank = <D extends CabinetDrink>(a: D, b: D) =>
   Number(a.tried) - Number(b.tried) || byListOrder(a, b);
 
 /**
- * The list's items are the ids in `list` the catalog knows, minus staples
- * and anything already in the cabinet -- unless it's running low (`restock`),
- * then it stays to buy another bottle. Order: most completes, then name.
+ * The list's items are the ids in `list` the catalog knows, minus staples.
+ * Something already in the cabinet stays, to buy another bottle (`restock`):
+ * it was put there on purpose. Order: most completes, then name.
  */
 export function summarizeShopping<D extends CabinetDrink>(
   drinks: D[],
   have: Set<string>,
-  list: Iterable<string>,
-  restock: Set<string> = new Set()
+  list: Iterable<string>
 ): ShoppingSummary<D> {
   const listed = [...new Set(list)].filter((id) => {
     const i = getIngredient(id);
-    return !!i && !i.staple && (!have.has(id) || restock.has(id));
+    return !!i && !i.staple;
   });
   const after = new Set([...have, ...listed]);
   const unlocks: D[] = [];

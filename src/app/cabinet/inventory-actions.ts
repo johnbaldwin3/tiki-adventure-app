@@ -8,7 +8,7 @@ import { fetchCocktailBySlug } from "@/lib/cocktails-data";
 import { getIngredient } from "@/lib/ingredients";
 import type { DrinkVersions } from "@/lib/versions";
 import { fetchCocktailVersions } from "@/lib/versions-data";
-import { DEFAULT_SIZE, openNextBottle, parseLevel, parsePercentLeft, parseSize, parseSpares, pourLines } from "@/lib/inventory";
+import { buyMore, DEFAULT_SIZE, needsRestock, openNextBottle, opensWhenBought, parseBought, parseLevel, type BottleLevel, parsePercentLeft, parseSize, parseSpares, pourLines } from "@/lib/inventory";
 import { normalizeBottle } from "@/lib/cabinet";
 import { withParam } from "@/lib/shopping";
 import { SLUG_PATTERN } from "@/lib/slug";
@@ -25,6 +25,26 @@ import { todayInEastern } from "@/lib/tasting-form";
  * signed-in taster, so the RLS policies and SECURITY INVOKER functions of
  * migration 0009 apply.
  */
+
+type ServerDb = Awaited<ReturnType<typeof createSupabaseServerClient>>;
+
+/** One bottle's size, level and spares as saved now; null when it's not on the shelf. */
+async function readLevel(db: ServerDb, id: string): Promise<{ level: BottleLevel | null; error: unknown }> {
+  const { data, error } = await db
+    .from("cabinet_items")
+    .select("size_ml, remaining_ml, spares")
+    .eq("ingredient_id", id)
+    .maybeSingle();
+  if (error || !data) return { level: null, error };
+  const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+  return { level: { sizeMl: num(data.size_ml), remainingMl: num(data.remaining_ml), spares: num(data.spares) ?? 0 }, error: null };
+}
+
+/** Takes something off the shopping list (best effort: the bar itself is already saved). */
+async function takeOffList(db: ServerDb, id: string): Promise<void> {
+  const { error } = await db.from("shopping_items").delete().in("ingredient_id", [id]);
+  if (error) console.error("inventory: shopping list tidy-up failed", error);
+}
 
 async function requireTaster(next: string) {
   const user = await getSignedInUser();
@@ -48,6 +68,8 @@ export async function setBottleLevel(formData: FormData): Promise<void> {
   if (!untrack && level === null) redirect(back("error"));
 
   const db = await createSupabaseServerClient();
+  const { level: before } = await readLevel(db, id);
+  const after: BottleLevel = { sizeMl: size, remainingMl: untrack ? null : size * level!, spares: before?.spares };
   const { data, error } = await db
     .from("cabinet_items")
     .update({
@@ -61,7 +83,10 @@ export async function setBottleLevel(formData: FormData): Promise<void> {
     console.error("setBottleLevel failed", error);
     redirect(back("error"));
   }
+  // It was low and now it isn't: restocked, so it comes off the shopping list.
+  if (before && needsRestock(before) && !needsRestock(after)) await takeOffList(db, id);
   revalidatePath("/cabinet");
+  revalidatePath("/shopping");
   redirect(back("saved"));
 }
 
@@ -86,19 +111,13 @@ export async function openSpare(formData: FormData): Promise<void> {
   if (expected === null || expected === 0) redirect(back("gone"));
 
   const db = await createSupabaseServerClient();
-  const { data: row, error: readError } = await db
-    .from("cabinet_items")
-    .select("size_ml, remaining_ml, spares")
-    .eq("ingredient_id", id)
-    .maybeSingle();
-  if (readError || !row) {
+  const { level, error: readError } = await readLevel(db, id);
+  if (!level) {
     console.error("openSpare: read failed", readError);
     redirect(back("error"));
   }
-  const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
-  const current = num(row.spares) ?? 0;
-  if (current !== expected) redirect(back("gone"));
-  const next = openNextBottle({ sizeMl: num(row.size_ml), remainingMl: num(row.remaining_ml), spares: current });
+  if (level.spares !== expected) redirect(back("gone"));
+  const next = openNextBottle(level);
   if (!next) redirect(back("gone"));
   const { data, error } = await db
     .from("cabinet_items")
@@ -115,6 +134,51 @@ export async function openSpare(formData: FormData): Promise<void> {
   revalidatePath("/shopping");
   revalidatePath("/");
   redirect(back("opened"));
+}
+
+/**
+ * "Bought it": adds one or more bottles of something already on the shelf
+ * (see buyMore) and takes it off the shopping list. The form sends the
+ * spares count it showed and whether the open bottle was finished, and
+ * nothing is added unless both still hold, so a double tap (or both of us
+ * tapping) counts the bottles once.
+ */
+export async function boughtMore(formData: FormData): Promise<void> {
+  const returnTo = safeNextPath(String(formData.get("returnTo") ?? "/cabinet"));
+  const id = String(formData.get("id") ?? "");
+  if (!getIngredient(id)) redirect(withParam(returnTo, "bought", "error"));
+  const back = (status: string) => withParam(withParam(returnTo, "bought", status), "id", id);
+  const taster = await requireTaster(returnTo);
+  const count = parseBought(formData.get("count"));
+  const expected = parseSpares(formData.get("spares"));
+  if (!taster || count === null || expected === null) redirect(back("error"));
+
+  const db = await createSupabaseServerClient();
+  const { level, error: readError } = await readLevel(db, id);
+  if (!level) {
+    console.error("boughtMore: read failed", readError);
+    redirect(back("error"));
+  }
+  const opens = opensWhenBought(level);
+  if (level.spares !== expected || opens !== (formData.get("opens") === "1")) redirect(back("changed"));
+  const next = buyMore(level, count);
+  if (!next) redirect(back("max"));
+  const { data, error } = await db
+    .from("cabinet_items")
+    .update({ spares: next.spares, ...(opens ? { remaining_ml: next.remainingMl } : {}), updated_by: taster.id })
+    .eq("ingredient_id", id)
+    .eq("spares", expected)
+    .select("ingredient_id");
+  if (error) {
+    console.error("boughtMore failed", error);
+    redirect(back("error"));
+  }
+  if (!data || data.length === 0) redirect(back("changed"));
+  await takeOffList(db, id);
+  revalidatePath("/cabinet");
+  revalidatePath("/shopping");
+  revalidatePath("/");
+  redirect(withParam(back(opens ? "opened" : "added"), "count", String(count)));
 }
 
 /**
@@ -154,11 +218,14 @@ export async function saveBottle(formData: FormData): Promise<void> {
   const db = await createSupabaseServerClient();
 
   if (style.id === id) {
+    const { level: before } = await readLevel(db, id);
     const { data, error } = await db.from("cabinet_items").update(fields).eq("ingredient_id", id).select("ingredient_id");
     if (error || !data || data.length === 0) {
       console.error("saveBottle failed", error);
       redirect(withParam(page, "bottle", "error"));
     }
+    const after: BottleLevel = { sizeMl: size, remainingMl: fields.remaining_ml, spares };
+    if (before && needsRestock(before) && !needsRestock(after)) await takeOffList(db, id);
   } else {
     const { data: taken, error: readError } = await db.from("cabinet_items").select("ingredient_id").in("ingredient_id", [style.id, id]);
     const rows = (taken ?? []) as { ingredient_id: string }[];

@@ -118,6 +118,35 @@ export function openNextBottle(level: BottleLevel): { spares: number; remainingM
   return { spares: spares - 1, remainingMl: level.remainingMl === null ? null : level.sizeMl };
 }
 
+/** Most bottles "Bought it" adds in one go (a case). */
+export const MAX_BOUGHT = 12;
+
+/** Validates how many bottles were bought (1-12; left out counts as 1); null when it isn't. */
+export function parseBought(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === "") return 1;
+  const s = String(raw).trim();
+  if (!/^\d{1,2}$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 1 && n <= MAX_BOUGHT ? n : null;
+}
+
+/** The open bottle is finished and nothing is waiting behind it: the next one bought becomes the open bottle. */
+export function opensWhenBought(level: BottleLevel): boolean {
+  return level.sizeMl !== null && level.remainingMl !== null && level.remainingMl <= 0 && sparesOf(level) === 0;
+}
+
+/**
+ * Buying `count` more of something on the shelf: they wait as sealed
+ * spares, except that the first replaces a finished bottle with no spare
+ * behind it (full). Null when that's more spares than we keep count of.
+ */
+export function buyMore(level: BottleLevel, count: number): { spares: number; remainingMl: number | null } | null {
+  const opens = opensWhenBought(level);
+  const spares = sparesOf(level) + count - (opens ? 1 : 0);
+  if (spares > MAX_SPARES) return null;
+  return { spares, remainingMl: opens ? level.sizeMl : level.remainingMl };
+}
+
 /** Fraction of the bottle left (0-1), or null if we don't know the size or aren't tracking. */
 export function fractionLeft(level: BottleLevel): number | null {
   if (level.remainingMl === null || !level.sizeMl) return null;
