@@ -206,10 +206,10 @@ test("shopping list: add missing, see what it unlocks, got it, remove", async ({
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(results.violations).toEqual([]);
 
-  // An ingredient we already have offers no add button.
+  // An ingredient we already have can go on the list too, to buy another.
   await page.goto("/ingredients/navy-rum");
   await expect(page.getByText(/In our bar/).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /Add to shopping list/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add to shopping list", exact: true })).toBeVisible();
 
   // Clean up so reruns start empty.
   await page.goto("/shopping");
@@ -644,6 +644,80 @@ test("barcodes: optional when typing a bottle in, and added, changed or cleared 
   await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
   await page.goto("/cabinet/bottle/navy-rum");
   await expect(page.getByLabel("Barcode")).toHaveValue("");
+});
+
+test("bought it: add one or more bottles from the shelf, the ingredient page and the bottle page", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet and shopping list");
+  const axe = async () => {
+    await expect(page).toHaveTitle(/Equal Parts/);
+    const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(scan.violations).toEqual([]);
+  };
+
+  await signIn(page, JOHN, "/cabinet/edit");
+  await openFamily(page, "Rum");
+  await page.getByRole("checkbox", { name: /^Navy rum/ }).check();
+  await page.getByRole("button", { name: "Save our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?saved=1$/);
+
+  // Something we have can go on the shopping list, from its shelf row, and it shows there.
+  const row = page.locator("#shelf-navy-rum");
+  const add = page.getByRole("button", { name: "Add to our bar: Navy rum" });
+  await row.getByRole("button", { name: "Add to shopping list: Navy rum" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?at=navy-rum&shopping=added#shelf-navy-rum$/);
+  await expect(row.getByRole("status")).toContainText("Added to the shopping list.");
+  await expect(page.getByRole("link", { name: /Shopping list \(1\)/ })).toBeVisible();
+  await page.goto("/shopping");
+  await expect(page.getByRole("list", { name: "To buy" })).toContainText("Another bottle — we have this already.");
+
+  // The first tap only asks; Cancel adds nothing.
+  await page.goto("/cabinet");
+  await expect(add).toBeHidden();
+  await row.locator("summary").click();
+  await expect(add).toBeVisible();
+  await axe();
+  await row.locator("summary", { hasText: "Cancel" }).click();
+  await expect(add).toBeHidden();
+  await expect(row).not.toContainText("spare");
+
+  // Three at once; a double submit counts them once. It comes off the shopping list.
+  await row.locator("summary").click();
+  await row.getByLabel("How many bottles?").selectOption("3");
+  await row.locator("details form").evaluate((f: HTMLFormElement) => {
+    f.requestSubmit();
+    f.requestSubmit();
+  });
+  await expect(row).toContainText("+ 3 spares");
+  await expect(page).toHaveURL(/\/cabinet\?at=navy-rum&bought=(added|changed)&id=navy-rum/);
+  await expect(add).toBeHidden();
+  await expect(page.getByRole("link", { name: /Shopping list \(0\)/ })).toBeVisible();
+
+  // The ingredient page has both buttons.
+  await page.goto("/ingredients/navy-rum");
+  await expect(page.getByRole("button", { name: "Add to shopping list", exact: true })).toBeVisible();
+  await page.locator("summary", { hasText: "Bought it" }).click();
+  await add.click();
+  await expect(page).toHaveURL(/\/ingredients\/navy-rum\?bought=added&id=navy-rum&count=1$/);
+  await expect(page.getByRole("status")).toContainText("Added 1 bottle of Navy rum. 4 spares on the shelf now.");
+  await expect(page.getByRole("status")).toBeFocused();
+  await expect(page.getByRole("region", { name: "In our bar" })).toContainText("+ 4 spares");
+  await axe();
+
+  // So does the bottle page. Ours is finished with no spares: the first new one is the open bottle.
+  await page.goto("/cabinet/bottle/navy-rum");
+  await expect(page.getByRole("button", { name: "Add to shopping list", exact: true })).toBeVisible();
+  await page.getByLabel(/How much is left/).fill("0");
+  await page.getByLabel(/Spare bottles/).fill("0");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
+  await page.goto("/cabinet/bottle/navy-rum");
+  await page.locator("summary", { hasText: "Bought it" }).click();
+  await page.getByLabel("How many bottles?").selectOption("2");
+  await add.click();
+  await expect(page.getByRole("status")).toContainText("Ours was finished, so a new one is open and full. 1 spare on the shelf now.");
+  await expect(page.getByLabel(/How much is left/)).toHaveValue("100");
+  await expect(page.getByLabel(/Spare bottles/)).toHaveValue("1");
+  await axe();
 });
 
 test("edit one bottle (style, name, size, level), remove it, and clear the whole bar", async ({ page }, testInfo) => {

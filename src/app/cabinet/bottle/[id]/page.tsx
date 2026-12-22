@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { FocusMessage } from "@/components/focus-message";
+import { BoughtIt, BoughtStatus } from "@/components/bought-it";
+import { ShoppingButton, ShoppingStatus } from "@/components/shopping-button";
 import { LevelMeter } from "@/components/level-meter";
 import { PageShell } from "@/components/page-shell";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { BOTTLE_MAX_LENGTH } from "@/lib/cabinet";
-import { fetchBar } from "@/lib/cabinet-data";
+import { fetchBar, fetchShoppingList } from "@/lib/cabinet-data";
 import { getIngredient, ingredientsByFamily } from "@/lib/ingredients";
 import { DEFAULT_SIZE, describeLeft, isLow, MAX_SPARES, percentLeft, SIZE_CHOICES, sparesLabel, sparesOf } from "@/lib/inventory";
 import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
@@ -83,6 +85,12 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
     console.error("bottle: failed to load barcode", err);
     return null;
   });
+  // Extra: if the list can't load, its button is just left out.
+  const list = await fetchShoppingList().catch((err) => {
+    unstable_rethrow(err);
+    console.error("bottle: failed to load shopping list", err);
+    return null;
+  });
   const sizes = [...new Set([...SIZE_CHOICES, ...(level.sizeMl ? [level.sizeMl] : [])])].sort((a, b) => a - b);
   const takenStyle = sp.bottle === "taken" && typeof sp.style === "string" ? getIngredient(sp.style) : null;
   // Staples are assumed on hand, so they aren't offered as styles.
@@ -111,6 +119,8 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
         </FocusMessage>
       )}
       <SpareStatus status={sp.spare} id={sp.id} />
+      <ShoppingStatus status={sp.shopping} />
+      <BoughtStatus status={sp.bought} id={id} count={sp.count} level={level} />
       {takenStyle && (
         <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
           {takenStyle.name} is already on our shelf, and we track one bottle per style.{" "}
@@ -136,6 +146,10 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
             <OpenSpareButton id={id} spares={spares} returnTo={self} />
           </>
         )}
+        <div className="flex flex-wrap items-center gap-2">
+          {list && <ShoppingButton ids={[id]} onList={list.has(id)} returnTo={self} />}
+          <BoughtIt id={id} level={level} returnTo={self} itemName={ingredient.name} />
+        </div>
       </div>
 
       <form action={saveBottle} className={`${card} flex flex-col gap-4`}>

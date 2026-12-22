@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeLeft, fractionLeft, isLow, lowThresholdMl, needsRestock, openNextBottle, parseLevel, parsePercentLeft, parseSize, parseSpares, percentLeft, pourLines, spareReady, sparesLabel, sparesOf } from "./inventory";
+import { buyMore, describeLeft, fractionLeft, isLow, lowThresholdMl, needsRestock, openNextBottle, opensWhenBought, parseBought, parseLevel, parsePercentLeft, parseSize, parseSpares, percentLeft, pourLines, spareReady, sparesLabel, sparesOf } from "./inventory";
 
 describe("pourLines", () => {
   const painkiller = [
@@ -145,5 +145,32 @@ describe("spare bottles", () => {
     expect(parseSpares("100")).toBeNull();
     expect(parseSpares("-1")).toBeNull();
     expect(parseSpares("1.5")).toBeNull();
+  });
+});
+
+describe("buying more", () => {
+  it("adds sealed spares behind the open bottle, tracked or not", () => {
+    expect(buyMore({ sizeMl: 750, remainingMl: 200, spares: 1 }, 3)).toEqual({ spares: 4, remainingMl: 200 });
+    expect(buyMore({ sizeMl: null, remainingMl: null }, 1)).toEqual({ spares: 1, remainingMl: null });
+  });
+
+  it("opens the first one when ours is finished with no spare", () => {
+    const empty = { sizeMl: 750, remainingMl: 0, spares: 0 };
+    expect(opensWhenBought(empty)).toBe(true);
+    expect(buyMore(empty, 1)).toEqual({ spares: 0, remainingMl: 750 });
+    expect(buyMore(empty, 3)).toEqual({ spares: 2, remainingMl: 750 });
+    // A spare is already next in line: the new one waits behind it.
+    expect(buyMore({ ...empty, spares: 1 }, 1)).toEqual({ spares: 2, remainingMl: 0 });
+  });
+
+  it("refuses more spares than we count", () => {
+    expect(buyMore({ sizeMl: 750, remainingMl: 750, spares: 98 }, 1)).toEqual({ spares: 99, remainingMl: 750 });
+    expect(buyMore({ sizeMl: 750, remainingMl: 750, spares: 98 }, 2)).toBeNull();
+  });
+
+  it("parses how many were bought", () => {
+    expect(parseBought(null)).toBe(1);
+    expect(parseBought("12")).toBe(12);
+    for (const bad of ["0", "13", "-1", "1.5", "lots"]) expect(parseBought(bad)).toBeNull();
   });
 });

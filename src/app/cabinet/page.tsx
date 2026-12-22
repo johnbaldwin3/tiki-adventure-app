@@ -11,9 +11,10 @@ import {
   type Cabinet,
 } from "@/lib/cabinet-data";
 import { ShoppingButton, ShoppingStatus } from "@/components/shopping-button";
+import { BoughtIt, BoughtStatus } from "@/components/bought-it";
 import { LevelMeter } from "@/components/level-meter";
 import { FocusMessage } from "@/components/focus-message";
-import { describeLeft, isLow, needsRestock, sparesLabel, sparesOf } from "@/lib/inventory";
+import { describeLeft, isLow, sparesLabel, sparesOf } from "@/lib/inventory";
 import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
 import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
@@ -142,9 +143,9 @@ export default async function CabinetPage({
   const low = [...inventory.entries()]
     .filter(([id, level]) => cabinet!.has(id) && isLow(level))
     .sort((a, b) => name(a[0]).localeCompare(name(b[0])));
-  // Owned items show on the shopping list only when running low with no spare (to restock).
-  const lowIds = new Set(low.filter(([, level]) => needsRestock(level)).map(([id]) => id));
-  const toBuy = list ? [...list].filter((id) => !cabinet!.has(id) || lowIds.has(id)).length : null;
+  const toBuy = list ? [...list].filter((id) => !getIngredient(id)?.staple).length : null;
+  // A shelf row's own buttons come back to that row, with their message in it.
+  const at = typeof sp.at === "string" && cabinet.has(sp.at) ? sp.at : null;
 
   return (
     <PageShell
@@ -204,7 +205,8 @@ export default async function CabinetPage({
           </Link>
         </FocusMessage>
       )}
-      <ShoppingStatus status={sp.shopping} />
+      {!at && <ShoppingStatus status={sp.shopping} />}
+      {!at && <BoughtStatus status={sp.bought} id={sp.id} count={sp.count} level={typeof sp.id === "string" ? inventory.get(sp.id) : undefined} />}
       <SpareStatus status={sp.spare} id={sp.id} />
 
       {low.length > 0 && (
@@ -229,13 +231,13 @@ export default async function CabinetPage({
                       {sparesOf(level) === 1 ? "it" : "the next one"} when this bottle&apos;s done.
                     </p>
                     <OpenSpareButton id={id} spares={sparesOf(level)} returnTo="/cabinet" anchor="low" itemName={name(id)} />
+                    <BoughtIt id={id} level={level} returnTo="/cabinet" itemName={name(id)} />
                   </div>
                 ) : (
-                  list && (
-                    <div className="mt-2">
-                      <ShoppingButton ids={[id]} onList={list.has(id)} returnTo="/cabinet" itemName={name(id)} />
-                    </div>
-                  )
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {list && <ShoppingButton ids={[id]} onList={list.has(id)} returnTo="/cabinet" itemName={name(id)} />}
+                    <BoughtIt id={id} level={level} returnTo="/cabinet" itemName={name(id)} />
+                  </div>
                 )}
               </li>
             ))}
@@ -348,43 +350,58 @@ export default async function CabinetPage({
               .map(([id, bottle]) => (
                 <li
                   key={id}
-                  className="flex items-baseline justify-between gap-3 py-2 text-sm"
+                  id={`shelf-${id}`}
+                  className="scroll-mt-4 py-2 text-sm"
                 >
-                  <span className="flex flex-wrap items-baseline gap-1.5">
-                    <Link
-                      href={`/ingredients/${id}`}
-                      prefetch={false}
-                      className="text-ink underline-offset-2 hover:underline"
-                    >
-                      {name(id)}
-                    </Link>
-                    {rumLabels.has(id) &&
-                      (() => {
-                        const r = rumLabels.get(id)!;
-                        const c = barRumCategory(id, bottle, r.rumCategory, r.rumCategoryBasis);
-                        return c ? <RumBadge category={c.category} compact approx={c.approx} /> : null;
-                      })()}
-                  </span>
-                  <span className="flex flex-col items-end gap-0.5 text-right text-xs text-ink-soft">
-                    {bottle && <span>{bottle}</span>}
-                    {sparesOf(inventory.get(id)) > 0 && (
-                      <span className="font-semibold text-teal-deep">+ {sparesLabel(sparesOf(inventory.get(id)))}</span>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="flex flex-wrap items-baseline gap-1.5">
+                      <Link
+                        href={`/ingredients/${id}`}
+                        prefetch={false}
+                        className="text-ink underline-offset-2 hover:underline"
+                      >
+                        {name(id)}
+                      </Link>
+                      {rumLabels.has(id) &&
+                        (() => {
+                          const r = rumLabels.get(id)!;
+                          const c = barRumCategory(id, bottle, r.rumCategory, r.rumCategoryBasis);
+                          return c ? <RumBadge category={c.category} compact approx={c.approx} /> : null;
+                        })()}
+                    </span>
+                    <span className="flex flex-col items-end gap-0.5 text-right text-xs text-ink-soft">
+                      {bottle && <span>{bottle}</span>}
+                      {sparesOf(inventory.get(id)) > 0 && (
+                        <span className="font-semibold text-teal-deep">+ {sparesLabel(sparesOf(inventory.get(id)))}</span>
+                      )}
+                      {inventory.get(id)?.remainingMl != null && (
+                        <span className="flex items-center gap-1.5">
+                          <LevelMeter level={inventory.get(id)!} />
+                          {describeLeft(inventory.get(id)!)}
+                          {isLow(inventory.get(id)!) && <span className="font-semibold text-coral-deep"> (low)</span>}
+                        </span>
+                      )}
+                      <Link
+                        href={`/cabinet/bottle/${encodeURIComponent(id)}`}
+                        prefetch={false}
+                        className="py-1 font-semibold text-teal underline-offset-2 hover:underline"
+                      >
+                        Edit<span className="sr-only"> {name(id)}</span>
+                      </Link>
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {list && (
+                      <ShoppingButton ids={[id]} onList={list.has(id)} returnTo={`/cabinet?at=${id}#shelf-${id}`} itemName={name(id)} quiet />
                     )}
-                    {inventory.get(id)?.remainingMl != null && (
-                      <span className="flex items-center gap-1.5">
-                        <LevelMeter level={inventory.get(id)!} />
-                        {describeLeft(inventory.get(id)!)}
-                        {isLow(inventory.get(id)!) && <span className="font-semibold text-coral-deep"> (low)</span>}
-                      </span>
-                    )}
-                    <Link
-                      href={`/cabinet/bottle/${encodeURIComponent(id)}`}
-                      prefetch={false}
-                      className="py-1 font-semibold text-teal underline-offset-2 hover:underline"
-                    >
-                      Edit<span className="sr-only"> {name(id)}</span>
-                    </Link>
-                  </span>
+                    <BoughtIt id={id} level={inventory.get(id)} returnTo={`/cabinet?at=${id}#shelf-${id}`} itemName={name(id)} quiet />
+                  </div>
+                  {at === id && (
+                    <div className="mt-1 empty:hidden">
+                      <ShoppingStatus status={sp.shopping} />
+                      <BoughtStatus status={sp.bought} id={id} count={sp.count} level={inventory.get(id)} />
+                    </div>
+                  )}
                 </li>
               ))}
           </ul>

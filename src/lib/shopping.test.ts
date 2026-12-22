@@ -29,8 +29,8 @@ describe("summarizeShopping", () => {
     expect(s.items[0].ingredientId).toBe("pineapple-juice"); // most completes first
   });
 
-  it("drops unknown ids, duplicates and things we already have", () => {
-    const s = summarizeShopping([painkiller], new Set(["navy-rum"]), ["navy-rum", "nope", "pineapple-juice", "pineapple-juice"]);
+  it("drops unknown ids and duplicates", () => {
+    const s = summarizeShopping([painkiller], new Set(["navy-rum"]), ["nope", "pineapple-juice", "pineapple-juice"]);
     expect(s.items.map((i) => i.ingredientId)).toEqual(["pineapple-juice"]);
     expect(s.unlocks).toEqual([]);
   });
@@ -71,10 +71,9 @@ describe("withParam", () => {
 });
 
 describe("restocking", () => {
-  it("keeps an owned item on the list only when it's running low", () => {
+  it("keeps an owned item on the list, to buy another bottle", () => {
     const drinks = [{ slug: "p", name: "P", diffordsRank: 1, tried: false, ingredientTexts: ["Pineapple juice"] }];
-    expect(summarizeShopping(drinks, new Set(["pineapple-juice"]), ["pineapple-juice"]).items).toEqual([]);
-    const s = summarizeShopping(drinks, new Set(["pineapple-juice"]), ["pineapple-juice"], new Set(["pineapple-juice"]));
+    const s = summarizeShopping(drinks, new Set(["pineapple-juice"]), ["pineapple-juice"]);
     expect(s.items).toEqual([{ ingredientId: "pineapple-juice", completes: [], usedBy: 0, restock: true }]);
   });
 });

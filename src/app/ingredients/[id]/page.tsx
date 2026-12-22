@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
-import { fetchCabinet, fetchShoppingList } from "@/lib/cabinet-data";
+import { fetchBar, fetchShoppingList } from "@/lib/cabinet-data";
+import { BoughtIt, BoughtStatus } from "@/components/bought-it";
+import { describeLeft, sparesLabel, sparesOf } from "@/lib/inventory";
 import { ShoppingButton, ShoppingStatus } from "@/components/shopping-button";
 import { aliasesFor, getIngredient, resolveLine } from "@/lib/ingredients";
 import { RumBadge } from "@/components/rum-badge";
@@ -57,7 +59,7 @@ export default async function IngredientPage({ params, searchParams }: PageProps
   const back = recipeReturn(sp);
 
   // Started now so it loads alongside the drinks below.
-  const cabinetPromise = fetchCabinet().catch((err) => {
+  const barPromise = fetchBar().catch((err) => {
     unstable_rethrow(err);
     console.error("ingredient page: failed to load cabinet", err);
     return null;
@@ -87,8 +89,12 @@ export default async function IngredientPage({ params, searchParams }: PageProps
     console.error("ingredient page: failed to load drinks", id, err);
   }
   const aliases = aliasesFor(id);
-  const [cabinet, list] = await Promise.all([cabinetPromise, listPromise]);
+  const [bar, list] = await Promise.all([barPromise, listPromise]);
+  const cabinet = bar?.cabinet ?? null;
+  const level = bar?.inventory.get(id);
   const owned = cabinet?.has(id) ?? false;
+  const self = `/ingredients/${id}${back?.query ?? ""}`;
+  const stock = level && [describeLeft(level), sparesOf(level) > 0 ? `+ ${sparesLabel(sparesOf(level))}` : null].filter(Boolean).join(" ");
   const rum = styleCategory(id);
 
   // What in our bar answers for this ingredient: the style itself, plus (for
@@ -131,8 +137,12 @@ export default async function IngredientPage({ params, searchParams }: PageProps
       </header>
 
       <ShoppingStatus status={shopping} />
-      {cabinet && list && !owned && !ingredient.staple && (
-        <ShoppingButton ids={[id]} onList={list.has(id)} returnTo={`/ingredients/${id}${back?.query ?? ""}`} />
+      <BoughtStatus status={sp.bought} id={id} count={sp.count} level={level} />
+      {cabinet && !ingredient.staple && (list || owned) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {list && <ShoppingButton ids={[id]} onList={list.has(id)} returnTo={self} />}
+          {owned && <BoughtIt id={id} level={level} returnTo={self} itemName={ingredient.name} />}
+        </div>
       )}
 
       {ingredient.description && (
@@ -169,6 +179,7 @@ export default async function IngredientPage({ params, searchParams }: PageProps
                   <span className="min-w-0 flex-1 font-semibold">
                     <span aria-hidden="true" className="text-teal">✓ </span>
                     {cabinet.get(id) ?? ingredient.name}
+                    {stock && <span className="block text-xs font-normal text-ink-soft">{stock}</span>}
                   </span>
                   <span className="shrink-0 rounded-full bg-teal-deep px-2.5 py-1 text-xs font-bold text-white">Exact style</span>
                 </li>

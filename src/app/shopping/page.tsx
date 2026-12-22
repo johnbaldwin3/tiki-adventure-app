@@ -122,7 +122,7 @@ export default async function ShoppingPage({
     })
   )?.inventory;
   const low = new Set([...(inventory ?? new Map()).entries()].filter(([, l]) => needsRestock(l)).map(([id]) => id));
-  const summary = summarizeShopping(records, have, list, low);
+  const summary = summarizeShopping(records, have, list);
   const suggestions = summarizeCabinet(records, have)
     .buyNext.filter((b) => !list!.has(b.ingredientId))
     .slice(0, SUGGESTIONS);
@@ -171,15 +171,17 @@ export default async function ShoppingPage({
                     >
                       {ingredient.name}
                     </Link>
-                    <span className="shrink-0 text-xs text-ink-soft">
-                      Used in {item.usedBy}{" "}
-                      {item.usedBy === 1 ? "drink" : "drinks"}
-                    </span>
+                    {!item.restock && (
+                      <span className="shrink-0 text-xs text-ink-soft">
+                        Used in {item.usedBy}{" "}
+                        {item.usedBy === 1 ? "drink" : "drinks"}
+                      </span>
+                    )}
                   </div>
                   <p className="mt-1 text-xs text-ink-soft">
                     {item.restock ? (
                       <>
-                        Restock — we&apos;re running low
+                        {low.has(item.ingredientId) ? "Restock — we're running low" : "Another bottle — we have this already"}
                         {inventory?.get(item.ingredientId) && describeLeft(inventory.get(item.ingredientId)!)
                           ? ` (${describeLeft(inventory.get(item.ingredientId)!)})`
                           : ""}
