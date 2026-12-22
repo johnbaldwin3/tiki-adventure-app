@@ -6,7 +6,7 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { safeNextPath } from "@/lib/auth/validate";
 import { getIngredient } from "@/lib/ingredients";
 import { withParam } from "@/lib/shopping";
-import { buyMore } from "@/lib/inventory";
+import { buyMore, levelFromRow } from "@/lib/inventory";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 /**
@@ -89,7 +89,7 @@ export async function boughtShoppingItem(formData: FormData): Promise<void> {
   // What we already have, read before the add below puts the rest on the shelf.
   const { data: owned, error: readError } = await db
     .from("cabinet_items")
-    .select("ingredient_id, size_ml, remaining_ml, spares")
+    .select("ingredient_id, size_ml, remaining_ml, spares, spare_sizes")
     .in("ingredient_id", ids);
   if (readError) {
     console.error("boughtShoppingItem: read failed", readError);
@@ -105,19 +105,13 @@ export async function boughtShoppingItem(formData: FormData): Promise<void> {
     console.error("boughtShoppingItem: cabinet add failed", addError);
     redirect(withParam(returnTo, "shopping", "error"));
   }
-  const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
-  for (const row of (owned ?? []) as {
-    ingredient_id: string;
-    size_ml: number | string | null;
-    remaining_ml: number | string | null;
-    spares: number | string | null;
-  }[]) {
+  for (const row of owned ?? []) {
     // Null: already at the most spares we count, so there's nothing to change.
-    const next = buyMore({ sizeMl: num(row.size_ml), remainingMl: num(row.remaining_ml), spares: num(row.spares) ?? 0 }, 1);
+    const next = buyMore(levelFromRow(row), 1);
     if (!next) continue;
     const { error } = await db
       .from("cabinet_items")
-      .update({ spares: next.spares, remaining_ml: next.remainingMl, updated_by: taster.id })
+      .update({ remaining_ml: next.remainingMl, spares: next.spares, spare_sizes: next.spareSizes, updated_by: taster.id })
       .eq("ingredient_id", row.ingredient_id);
     if (error) {
       console.error("boughtShoppingItem: adding a bottle failed", error);

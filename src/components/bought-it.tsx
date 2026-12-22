@@ -1,28 +1,30 @@
 import Link from "next/link";
-import { boughtMore } from "@/app/cabinet/inventory-actions";
 import { getIngredient } from "@/lib/ingredients";
-import { MAX_BOUGHT, MAX_SPARES, opensWhenBought, sparesLabel, sparesOf, type BottleLevel } from "@/lib/inventory";
+import { describeSpares, MAX_SPARES, sparesOf, type BottleLevel } from "@/lib/inventory";
+import { BoughtItForm } from "./bought-it-form";
 import { FocusMessage } from "./focus-message";
 import { quietLink } from "./shopping-button";
-import { SubmitButton } from "./submit-button";
 
 const NOT_TRACKED: BottleLevel = { sizeMl: null, remainingMl: null };
 
 /**
  * "Bought it" for a bottle on our shelf. The first tap only opens a small
- * "how many?" step (a <details>, so it works without JavaScript); nothing
+ * "how many, what size?" step (a <details>, so it works without JavaScript); nothing
  * is added until "Add to our bar". Sends the stock it shows, so a double
  * tap counts the bottles once.
  */
 export function BoughtIt({
   id,
   level = NOT_TRACKED,
+  barcodeSizes = [],
   returnTo,
   itemName,
   quiet = false,
 }: {
   id: string;
   level?: BottleLevel;
+  /** Sizes of this bottle that have a barcode saved. */
+  barcodeSizes?: number[];
   returnTo: string;
   itemName: string;
   /** A plain text link instead of a pill, for rows in a long list. */
@@ -45,34 +47,20 @@ export function BoughtIt({
         <span className="hidden group-open:inline">Cancel</span>
         <span className="sr-only">: {itemName}</span>
       </summary>
-      <form action={boughtMore} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-teal/30 bg-sand p-3">
-        <input type="hidden" name="id" value={id} />
-        <input type="hidden" name="spares" value={spares} />
-        {opensWhenBought(level) && <input type="hidden" name="opens" value="1" />}
-        <input type="hidden" name="returnTo" value={returnTo} />
-        <label className="flex items-center gap-2 text-xs font-semibold text-ink">
-          How many bottles?
-          <select name="count" defaultValue="1" className="rounded-xl border border-teal bg-card px-2 py-1.5 text-base text-ink">
-            {Array.from({ length: MAX_BOUGHT }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <SubmitButton
-          pendingText="Adding…"
-          aria-label={`Add to our bar: ${itemName}`}
-          className="min-h-8 rounded-full bg-teal-deep px-3 py-1.5 text-xs font-bold text-white shadow-sm"
-        >
-          Add to our bar
-        </SubmitButton>
-      </form>
+      <BoughtItForm id={id} level={level} barcodeSizes={barcodeSizes} returnTo={returnTo} itemName={itemName} />
     </details>
   );
 }
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+
+const PROBLEMS: Record<string, string | undefined> = {
+  max: `We keep count of up to ${MAX_SPARES} spares, and that would be more.`,
+  size: "Nothing was added: pick the bottle size first.",
+  barcode: "Nothing was added: that barcode isn't valid. Check the numbers under the bars (12 or 13 digits), or leave it out.",
+  taken: "Nothing was added: that barcode is already saved for a different bottle or size. Check the size you picked and the barcode.",
+  error: "Couldn't add that to our bar. Please try again.",
+};
 
 /** The result of "Bought it" (?bought=&id=&count= on the page it returns to). */
 export function BoughtStatus({
@@ -103,7 +91,7 @@ export function BoughtStatus({
       >
         Added {n} {n === 1 ? "bottle" : "bottles"} of {name}.{" "}
         {s === "opened" ? "Ours was finished, so a new one is open and full. " : ""}
-        {spares > 0 ? `${sparesLabel(spares)} on the shelf now. ` : ""}
+        {spares > 0 ? `${describeSpares(level)} on the shelf now. ` : ""}
         <Link href={`/cabinet/bottle/${encodeURIComponent(itemId!)}`} className="font-semibold underline underline-offset-2">
           Not right? Edit it
         </Link>
@@ -117,10 +105,11 @@ export function BoughtStatus({
       </FocusMessage>
     );
   }
-  if (s === "max" || s === "error") {
+  const problem = PROBLEMS[s];
+  if (problem) {
     return (
       <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
-        {s === "max" ? `We keep count of up to ${MAX_SPARES} spares, and that would be more.` : "Couldn't add that to our bar. Please try again."}
+        {problem}
       </FocusMessage>
     );
   }

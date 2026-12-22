@@ -1,11 +1,11 @@
 import { INGREDIENTS } from "@/data/ingredients";
 import { normalizeBottle } from "./cabinet";
 import { getIngredient } from "./ingredients";
-import { MAX_SPARES, parseSize, SIZE_CHOICES } from "./inventory";
+import { MAX_SPARES, parseSize, SIZE_CHOICES, sizeOz, spareSizesOf, type BottleLevel } from "./inventory";
 
 /** A size the model read that isn't a usual bottle size (e.g. 70 for "70cl") gets a warning to check it. */
 function sizeWarning(size: number | null, what: string): string[] {
-  return size && !(SIZE_CHOICES as readonly number[]).includes(size) ? [`${what}: ${size} ml isn't a usual bottle size — check it.`] : [];
+  return size && sizeOz(size) === null && !(SIZE_CHOICES as readonly number[]).includes(size) ? [`${what}: ${size} ml isn't a usual bottle size — check it.`] : [];
 }
 
 /**
@@ -28,7 +28,7 @@ export const BOTTLE_SCHEMA = {
     found: { type: "boolean", description: "false if there's no drinks bottle in the photo" },
     product: { type: "string", description: "brand and product as printed on the label, e.g. \"Plantation O.F.T.D.\"" },
     catalogId: { type: "string", description: "catalog id for its style, or empty string" },
-    sizeMl: { type: "number", description: "bottle size in ml as printed (e.g. 750), or 0 if not visible" },
+    sizeMl: { type: "number", description: "bottle size in ml as printed (e.g. 750; if only fluid ounces are printed, convert: 46 fl oz = 1360), or 0 if not visible" },
     fillPercent: { type: "number", description: "estimated liquid left, 0-100" },
     warnings: { type: "array", items: { type: "string" } },
   },
@@ -51,7 +51,7 @@ export const RECEIPT_SCHEMA = {
           line: { type: "string", description: "the receipt line as printed" },
           product: { type: "string", description: "the product name, expanded from receipt abbreviations if clear" },
           catalogId: { type: "string", description: "catalog id for its style, or empty string if it isn't a bar ingredient" },
-          sizeMl: { type: "number", description: "size in ml if printed (750ML, 1L, 1.75L), else 0" },
+          sizeMl: { type: "number", description: "size in ml if printed (750ML, 1L, 1.75L; convert fluid ounces: 46OZ = 1360), else 0" },
           quantity: { type: "number" },
         },
       },
@@ -67,7 +67,7 @@ const RULES = `Rules:
 
 export const BOTTLE_SYSTEM = `You identify ONE drinks bottle in a photo for a home bar inventory.
 - product: the brand and product exactly as on the label.
-- sizeMl: the volume printed on the label (e.g. 70cl = 700, 1.75L = 1750), or 0 if you can't read it.
+- sizeMl: the volume printed on the label (e.g. 70cl = 700, 1.75L = 1750, 32 fl oz = 946), or 0 if you can't read it.
 - fillPercent: estimate how full it is (0-100) from the liquid line against the bottle's shape; if the glass is dark or opaque, give your best guess and say so in warnings.
 ${RULES}
 
@@ -92,7 +92,7 @@ export const BOTTLE_NAME_SCHEMA = {
     found: { type: "boolean", description: "false if this isn't a drinks bottle you recognise" },
     product: { type: "string", description: "the bottle's full brand and product name, e.g. \"Plantation Original Dark Rum\"" },
     catalogId: { type: "string", description: "catalog id for its style, or empty string" },
-    sizeMl: { type: "number", description: "its most common US bottle size in ml (usually 750), or 0 if unsure" },
+    sizeMl: { type: "number", description: "its most common US bottle size in ml (usually 750; juices and mixers come in fluid ounces, so convert: 46 fl oz = 1360), or 0 if unsure" },
     warnings: { type: "array", items: { type: "string" } },
   },
 } as const;
@@ -201,33 +201,39 @@ export interface CabinetUpsert {
   size_ml: number;
   remaining_ml: number;
   spares: number;
+  spare_sizes: (number | null)[];
 }
 
 /**
- * What saving scanned bottles does to our bar, given the spares we have
- * now for each style already on the shelf (`have`): new styles and
+ * What saving scanned bottles does to our bar, given what we have
+ * now of each style already on the shelf (`have`): new styles and
  * "replace" become upserts (the open bottle, plus extra bought bottles as
  * spares, keeping spares we had); "spare" on a style we have just adds to
- * its spares count (capped at MAX_SPARES).
+ * its spares (capped at MAX_SPARES). Each spare keeps its own size.
  */
 export function planBottleSaves(
   saves: BottleSave[],
-  have: Map<string, number>
-): { upserts: CabinetUpsert[]; spareAdds: { ingredientId: string; from: number; to: number }[] } {
+  have: Map<string, BottleLevel>
+): { upserts: CabinetUpsert[]; spareAdds: { ingredientId: string; from: number; to: number; sizes: (number | null)[] }[] } {
   const upserts: CabinetUpsert[] = [];
-  const spareAdds: { ingredientId: string; from: number; to: number }[] = [];
+  const spareAdds: { ingredientId: string; from: number; to: number; sizes: (number | null)[] }[] = [];
   for (const s of saves) {
     const now = have.get(s.ingredientId);
+    const had = spareSizesOf(now);
+    const withMore = (n: number) => [...had, ...Array<number>(n).fill(s.sizeMl)].slice(0, MAX_SPARES);
     if (now !== undefined && s.mode === "spare") {
-      spareAdds.push({ ingredientId: s.ingredientId, from: now, to: Math.min(MAX_SPARES, now + s.count) });
+      const sizes = withMore(s.count);
+      spareAdds.push({ ingredientId: s.ingredientId, from: had.length, to: sizes.length, sizes });
       continue;
     }
+    const spareSizes = withMore(s.count - 1);
     upserts.push({
       ingredient_id: s.ingredientId,
       bottle: s.bottle,
       size_ml: s.sizeMl,
       remaining_ml: s.remainingMl,
-      spares: Math.min(MAX_SPARES, (now ?? 0) + s.count - 1),
+      spares: spareSizes.length,
+      spare_sizes: spareSizes,
     });
   }
   return { upserts, spareAdds };

@@ -7,8 +7,9 @@ import { PageShell } from "@/components/page-shell";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { fetchBar } from "@/lib/cabinet-data";
 import { getIngredient } from "@/lib/ingredients";
-import { DEFAULT_SIZE, describeLeft, isLow, LEVEL_CHOICES, SIZE_CHOICES, sparesOf } from "@/lib/inventory";
+import { DEFAULT_SIZE, describeLeft, isLow, LEVEL_CHOICES, sparesOf } from "@/lib/inventory";
 import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
+import { SizeOptions } from "@/components/size-options";
 import { setBottleLevel } from "../inventory-actions";
 
 export const dynamic = "force-dynamic";
@@ -121,13 +122,7 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
                       defaultValue={String(level.sizeMl ?? DEFAULT_SIZE)}
                       className="rounded-xl border border-teal bg-card px-2 py-1.5 text-sm text-ink"
                     >
-                      {[...new Set([...SIZE_CHOICES, ...(level.sizeMl ? [level.sizeMl] : [])])]
-                        .sort((a, b) => a - b)
-                        .map((s) => (
-                          <option key={s} value={s}>
-                            {s >= 1000 ? `${s / 1000} L` : `${s} ml`}
-                          </option>
-                        ))}
+                      <SizeOptions also={[level.sizeMl]} />
                     </select>
                   </div>
                   <div role="group" aria-label={`How much ${name(id)} is left`} className="flex flex-wrap gap-1.5">
@@ -157,7 +152,7 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
                 </form>
                 {sparesOf(level) > 0 && (
                   <div className="mt-2 border-t border-teal/10 pt-2">
-                    <OpenSpareButton id={id} spares={sparesOf(level)} returnTo="/cabinet/levels" anchor={`level-${id}`} itemName={name(id)} />
+                    <OpenSpareButton id={id} level={level} returnTo="/cabinet/levels" anchor={`level-${id}`} itemName={name(id)} />
                   </div>
                 )}
               </li>

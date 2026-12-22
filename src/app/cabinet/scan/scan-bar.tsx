@@ -5,7 +5,7 @@ import { startTransition, useActionState, useEffect, useRef, useState, type Form
 import { suggestBottles, type KnownBottle } from "@/lib/barcode";
 import { guessStyle } from "@/lib/bottle-guess";
 import { resizePhoto } from "@/lib/client/resize-photo";
-import { SIZE_CHOICES } from "@/lib/inventory";
+import { sizeLabel } from "@/lib/inventory";
 import type { BottleDraft, ReceiptDraft } from "@/lib/scan";
 import {
   autofillBottle,
@@ -20,6 +20,7 @@ import {
 } from "./actions";
 import { BarcodeCamera } from "./barcode-camera";
 import { BarcodeField } from "@/components/barcode-field";
+import { SizeOptions } from "@/components/size-options";
 
 export interface CatalogGroup {
   family: string;
@@ -75,7 +76,6 @@ function AlreadyHave({
 }
 
 const field = "mt-1 w-full rounded-xl border border-teal bg-card px-3 py-2 text-base text-ink";
-const sizeLabel = (s: number) => (s >= 1000 ? `${s / 1000} L` : `${s} ml`);
 
 /** Submit by hand so React doesn't reset the form (edits stay if saving fails). */
 function submitWith(action: (data: FormData) => void) {
@@ -145,7 +145,6 @@ function SizeSelect({
   /** Controlled when given (so a pick or the AI helper can fill it in). */
   onChange?: (v: number | null) => void;
 }) {
-  const sizes = [...new Set([...SIZE_CHOICES, ...(value ? [value] : [])])].sort((a, b) => a - b);
   return (
     <select
       id={id}
@@ -158,11 +157,7 @@ function SizeSelect({
       className={field}
     >
       <option value="">Choose…</option>
-      {sizes.map((s) => (
-        <option key={s} value={s}>
-          {sizeLabel(s)}
-        </option>
-      ))}
+      <SizeOptions also={[value]} />
     </select>
   );
 }

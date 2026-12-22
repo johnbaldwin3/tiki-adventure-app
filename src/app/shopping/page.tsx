@@ -17,6 +17,8 @@ import { getIngredient } from "@/lib/ingredients";
 import { summarizeShopping } from "@/lib/shopping";
 import { describeLeft, needsRestock } from "@/lib/inventory";
 import { totalWineSearchUrl, WINEXPRESS } from "@/lib/stores";
+import { BoughtIt, BoughtStatus } from "@/components/bought-it";
+import { fetchBarcodeSizes } from "@/lib/server/barcode-lookup";
 import { boughtShoppingItem, removeFromShopping } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -128,6 +130,7 @@ export default async function ShoppingPage({
     .slice(0, SUGGESTIONS);
   const name = (id: string) => getIngredient(id)?.name ?? id;
   const n = summary.items.length;
+  const barcodeSizes = await fetchBarcodeSizes();
 
   return (
     <PageShell
@@ -143,6 +146,7 @@ export default async function ShoppingPage({
       }
     >
       <ShoppingStatus status={sp.shopping} here="/shopping" />
+      <BoughtStatus status={sp.bought} id={sp.id} count={sp.count} level={typeof sp.id === "string" ? inventory?.get(sp.id) : undefined} />
 
       <section aria-labelledby="list-heading" className="flex flex-col gap-2">
         <SectionHeading id="list-heading">To buy ({n})</SectionHeading>
@@ -217,22 +221,32 @@ export default async function ShoppingPage({
                     </ul>
                   )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <form action={boughtShoppingItem}>
-                      <input
-                        type="hidden"
-                        name="id"
-                        value={item.ingredientId}
+                    {item.restock ? (
+                      <BoughtIt
+                        id={item.ingredientId}
+                        level={inventory?.get(item.ingredientId)}
+                        barcodeSizes={barcodeSizes(item.ingredientId, cabinet!.get(item.ingredientId))}
+                        returnTo="/shopping"
+                        itemName={ingredient.name}
                       />
-                      <input type="hidden" name="returnTo" value="/shopping" />
-                      <button
-                        type="submit"
-                        aria-label={`Got it — add to our bar: ${ingredient.name}`}
-                        className="rounded-full bg-teal-deep px-3 py-1.5 text-xs font-bold text-white shadow-sm"
-                      >
-                        <span aria-hidden="true">✓ </span>Got it — add to our
-                        bar
-                      </button>
-                    </form>
+                    ) : (
+                      <form action={boughtShoppingItem}>
+                        <input
+                          type="hidden"
+                          name="id"
+                          value={item.ingredientId}
+                        />
+                        <input type="hidden" name="returnTo" value="/shopping" />
+                        <button
+                          type="submit"
+                          aria-label={`Got it — add to our bar: ${ingredient.name}`}
+                          className="rounded-full bg-teal-deep px-3 py-1.5 text-xs font-bold text-white shadow-sm"
+                        >
+                          <span aria-hidden="true">✓ </span>Got it — add to our
+                          bar
+                        </button>
+                      </form>
+                    )}
                     <form action={removeFromShopping}>
                       <input
                         type="hidden"

@@ -1,3 +1,4 @@
+import { ozSizeMl } from "./inventory";
 import { normalizeName } from "./bottle-guess";
 
 /**
@@ -48,7 +49,12 @@ const UNIT_ML: Record<string, number> = { ml: 1, cl: 10, dl: 100, l: 1000, lt: 1
 export function parseVolumeMl(text: unknown): number | null {
   if (typeof text !== "string") return null;
   const m = text.toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*(ml|cl|dl|ltr|lt|litre|liter|l)\b/);
-  if (!m) return null;
+  if (!m) {
+    // Only ounces given ("46 fl oz"): juices and mixers.
+    const oz = text.toLowerCase().match(/(\d+(?:\.\d+)?)\s*(?:fl\.?\s*|fluid\s+)?(?:oz|ounces?)\b/);
+    const ozMl = oz ? ozSizeMl(Number(oz[1])) : NaN;
+    return ozMl >= 50 && ozMl <= 5000 ? ozMl : null;
+  }
   const ml = Math.round(Number(m[1].replace(",", ".")) * UNIT_ML[m[2]]);
   return Number.isFinite(ml) && ml >= 50 && ml <= 5000 ? ml : null;
 }
@@ -66,7 +72,7 @@ export function tidy(v: unknown, max = 120): string {
 export function productName(brand: unknown, name: unknown): string {
   const b = tidy(brand, 60).split(",")[0].trim();
   const n = tidy(name, 160)
-    .replace(/\b\d+(?:[.,]\d+)?\s*(ml|cl|dl|ltr|lt|litre|liter|l)\b\.?/gi, "")
+    .replace(/\b\d+(?:[.,]\d+)?\s*(ml|cl|dl|ltr|lt|litre|liter|l|(?:fl\.?\s*)?oz)\b\.?/gi, "")
     .replace(/\s+/g, " ")
     .replace(/[\s,–-]+$/, "")
     .trim();

@@ -139,24 +139,25 @@ describe("planBottleSaves", () => {
     count: 1,
     ...over,
   });
+  const have = (spares: number) => ({ sizeMl: 750, remainingMl: 300, spares });
 
   it("a bottle of something we have, as a spare, just adds to the spares", () => {
-    expect(planBottleSaves([save({})], new Map([["coffee-liqueur", 0]]))).toEqual({
+    expect(planBottleSaves([save({})], new Map([["coffee-liqueur", have(0)]]))).toEqual({
       upserts: [],
-      spareAdds: [{ ingredientId: "coffee-liqueur", from: 0, to: 1 }],
+      spareAdds: [{ ingredientId: "coffee-liqueur", from: 0, to: 1, sizes: [750] }],
     });
-    expect(planBottleSaves([save({ count: 3 })], new Map([["coffee-liqueur", 98]])).spareAdds[0].to).toBe(99);
+    expect(planBottleSaves([save({ count: 3 })], new Map([["coffee-liqueur", have(98)]])).spareAdds[0].to).toBe(99);
   });
 
   it("replacing keeps the spares we had; extra bought bottles become spares", () => {
-    expect(planBottleSaves([save({ mode: "replace", count: 2 })], new Map([["coffee-liqueur", 1]])).upserts).toEqual([
-      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, remaining_ml: 750, spares: 2 },
+    expect(planBottleSaves([save({ mode: "replace", count: 2 })], new Map([["coffee-liqueur", { ...have(1), sizeMl: 1000 }]])).upserts).toEqual([
+      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, remaining_ml: 750, spares: 2, spare_sizes: [1000, 750] },
     ]);
   });
 
   it("something new is the open bottle, whatever the choice", () => {
     expect(planBottleSaves([save({ count: 2 })], new Map()).upserts).toEqual([
-      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, remaining_ml: 750, spares: 1 },
+      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, remaining_ml: 750, spares: 1, spare_sizes: [750] },
     ]);
   });
 });

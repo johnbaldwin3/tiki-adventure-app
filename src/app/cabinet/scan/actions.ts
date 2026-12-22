@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { getIngredient } from "@/lib/ingredients";
-import { isLow } from "@/lib/inventory";
+import { isLow, levelFromRow } from "@/lib/inventory";
 import { planBottleSaves, readBottleForm, readReceiptForm, type BottleDraft, type BottleSave, type ReceiptDraft, type RowProblem } from "@/lib/scan";
 import { ImportError } from "@/lib/server/recipe-ai";
 import { normalizeBarcode } from "@/lib/barcode";
@@ -78,15 +78,13 @@ async function saveBottles(saves: BottleSave[], tasterId: string): Promise<boole
   // What we have now (and its spares), so a bottle of something already on the shelf can be added as a spare.
   const { data: rows, error: readError } = await db
     .from("cabinet_items")
-    .select("ingredient_id, spares")
+    .select("ingredient_id, size_ml, remaining_ml, spares, spare_sizes")
     .in("ingredient_id", saves.map((s) => s.ingredientId));
   if (readError) {
     console.error("scan save: read failed", readError);
     return false;
   }
-  const have = new Map(
-    ((rows ?? []) as { ingredient_id: string; spares: number | string | null }[]).map((r) => [r.ingredient_id, Number(r.spares ?? 0) || 0])
-  );
+  const have = new Map((rows ?? []).map((r) => [r.ingredient_id as string, levelFromRow(r)]));
   const plan = planBottleSaves(saves, have);
   if (plan.upserts.length > 0) {
     const { error } = await db.from("cabinet_items").upsert(
@@ -102,7 +100,7 @@ async function saveBottles(saves: BottleSave[], tasterId: string): Promise<boole
     // Only while the count is still what we read (so two saves at once can't lose a bottle).
     const { data, error } = await db
       .from("cabinet_items")
-      .update({ spares: add.to, updated_by: tasterId })
+      .update({ spares: add.to, spare_sizes: add.sizes, updated_by: tasterId })
       .eq("ingredient_id", add.ingredientId)
       .eq("spares", add.from)
       .select("ingredient_id");
