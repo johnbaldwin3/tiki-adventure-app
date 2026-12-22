@@ -14,12 +14,13 @@ import { ShoppingButton, ShoppingStatus } from "@/components/shopping-button";
 import { BoughtIt, BoughtStatus } from "@/components/bought-it";
 import { LevelMeter } from "@/components/level-meter";
 import { FocusMessage } from "@/components/focus-message";
-import { describeLeft, isLow, sparesLabel, sparesOf } from "@/lib/inventory";
+import { describeLeft, describeSpares, isLow, sparesOf } from "@/lib/inventory";
 import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
 import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
 import { getIngredient } from "@/lib/ingredients";
 import { RumBadge } from "@/components/rum-badge";
+import { fetchBarcodeSizes } from "@/lib/server/barcode-lookup";
 import { fetchBarRums } from "@/lib/rum-bar-data";
 import { barRumCategory } from "@/lib/rum-numbers";
 
@@ -130,6 +131,8 @@ export default async function CabinetPage({
         return null;
       })
     )?.inventory ?? new Map();
+  // Sizes we have a barcode for: buying another size asks for its barcode.
+  const barcodeSizes = await fetchBarcodeSizes();
   const name = (id: string) => getIngredient(id)?.name ?? id;
   // Smuggler's Cove numbers for our rums (a nice-to-have: none if it can't load).
   const rumLabels = new Map(
@@ -170,6 +173,15 @@ export default async function CabinetPage({
       {(sp.bottle === "saved" || sp.bottle === "removed") && typeof sp.id === "string" && getIngredient(sp.id) && (
         <FocusMessage role="status" className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
           {sp.bottle === "saved" ? `Saved ${name(sp.id)}.` : `Took ${name(sp.id)} off our shelf.`}
+          {sp.bottle === "saved" && sp.newsize === "1" && (
+            <>
+              {" "}
+              Its old barcode is for the old size, so it needs a new one.{" "}
+              <Link href={`/cabinet/bottle/${encodeURIComponent(sp.id)}`} className="font-semibold underline underline-offset-2">
+                Add the barcode
+              </Link>
+            </>
+          )}
         </FocusMessage>
       )}
 
@@ -227,16 +239,16 @@ export default async function CabinetPage({
                 {sparesOf(level) > 0 ? (
                   <div className="mt-2 flex flex-col gap-1.5">
                     <p className="text-xs text-teal-deep">
-                      <span aria-hidden="true">✨ </span>We have {sparesOf(level) === 1 ? "a spare" : sparesLabel(sparesOf(level))}: open{" "}
+                      <span aria-hidden="true">✨ </span>We have {sparesOf(level) === 1 ? "a spare" : describeSpares(level)}: open{" "}
                       {sparesOf(level) === 1 ? "it" : "the next one"} when this bottle&apos;s done.
                     </p>
-                    <OpenSpareButton id={id} spares={sparesOf(level)} returnTo="/cabinet" anchor="low" itemName={name(id)} />
-                    <BoughtIt id={id} level={level} returnTo="/cabinet" itemName={name(id)} />
+                    <OpenSpareButton id={id} level={level} returnTo="/cabinet" anchor="low" itemName={name(id)} />
+                    <BoughtIt id={id} level={level} barcodeSizes={barcodeSizes(id, cabinet!.get(id))} returnTo="/cabinet" itemName={name(id)} />
                   </div>
                 ) : (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {list && <ShoppingButton ids={[id]} onList={list.has(id)} returnTo="/cabinet" itemName={name(id)} />}
-                    <BoughtIt id={id} level={level} returnTo="/cabinet" itemName={name(id)} />
+                    <BoughtIt id={id} level={level} barcodeSizes={barcodeSizes(id, cabinet!.get(id))} returnTo="/cabinet" itemName={name(id)} />
                   </div>
                 )}
               </li>
@@ -372,7 +384,7 @@ export default async function CabinetPage({
                     <span className="flex flex-col items-end gap-0.5 text-right text-xs text-ink-soft">
                       {bottle && <span>{bottle}</span>}
                       {sparesOf(inventory.get(id)) > 0 && (
-                        <span className="font-semibold text-teal-deep">+ {sparesLabel(sparesOf(inventory.get(id)))}</span>
+                        <span className="font-semibold text-teal-deep">+ {describeSpares(inventory.get(id))}</span>
                       )}
                       {inventory.get(id)?.remainingMl != null && (
                         <span className="flex items-center gap-1.5">
@@ -394,7 +406,7 @@ export default async function CabinetPage({
                     {list && (
                       <ShoppingButton ids={[id]} onList={list.has(id)} returnTo={`/cabinet?at=${id}#shelf-${id}`} itemName={name(id)} quiet />
                     )}
-                    <BoughtIt id={id} level={inventory.get(id)} returnTo={`/cabinet?at=${id}#shelf-${id}`} itemName={name(id)} quiet />
+                    <BoughtIt id={id} level={inventory.get(id)} barcodeSizes={barcodeSizes(id, bottle)} returnTo={`/cabinet?at=${id}#shelf-${id}`} itemName={name(id)} quiet />
                   </div>
                   {at === id && (
                     <div className="mt-1 empty:hidden">

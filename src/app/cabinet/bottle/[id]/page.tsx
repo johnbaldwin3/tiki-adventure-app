@@ -10,11 +10,12 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { BOTTLE_MAX_LENGTH } from "@/lib/cabinet";
 import { fetchBar, fetchShoppingList } from "@/lib/cabinet-data";
 import { getIngredient, ingredientsByFamily } from "@/lib/ingredients";
-import { DEFAULT_SIZE, describeLeft, isLow, MAX_SPARES, percentLeft, SIZE_CHOICES, sparesLabel, sparesOf } from "@/lib/inventory";
+import { DEFAULT_SIZE, describeLeft, describeSpares, isLow, MAX_SPARES, percentLeft, sizeLabel, spareSizesOf, sparesOf } from "@/lib/inventory";
 import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
+import { SizeOptions } from "@/components/size-options";
 import { BarcodeField } from "@/components/barcode-field";
-import { barcodeForBottle } from "@/lib/server/barcode-lookup";
-import { removeBottle, saveBottle } from "../../inventory-actions";
+import { barcodeForBottle, fetchBarcodeSizes } from "@/lib/server/barcode-lookup";
+import { removeBottle, removeSpare, saveBottle } from "../../inventory-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,6 @@ export async function generateMetadata({ params }: PageProps<"/cabinet/bottle/[i
 
 const card = "rounded-2xl bg-card p-4 shadow-sm";
 const field = "mt-1 w-full rounded-xl border border-teal bg-card px-3 py-2 text-base text-ink";
-const sizeLabel = (s: number) => (s >= 1000 ? `${s / 1000} L` : `${s} ml`);
 
 /** Edit one bottle on our shelf: what it is, which bottle, size, how much is left, or take it off. */
 export default async function BottlePage({ params, searchParams }: PageProps<"/cabinet/bottle/[id]">) {
@@ -80,7 +80,7 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
   const left = describeLeft(level);
   const spares = sparesOf(level);
   // Its saved barcode, if any (shared by everyone; a bottle with no name is saved under its style's name).
-  const barcode = await barcodeForBottle(id, bottle || ingredient.name).catch((err) => {
+  const barcode = await barcodeForBottle(id, bottle || ingredient.name, level.sizeMl).catch((err) => {
     unstable_rethrow(err);
     console.error("bottle: failed to load barcode", err);
     return null;
@@ -91,7 +91,7 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
     console.error("bottle: failed to load shopping list", err);
     return null;
   });
-  const sizes = [...new Set([...SIZE_CHOICES, ...(level.sizeMl ? [level.sizeMl] : [])])].sort((a, b) => a - b);
+  const barcodeSizes = (await fetchBarcodeSizes())(id, bottle);
   const takenStyle = sp.bottle === "taken" && typeof sp.style === "string" ? getIngredient(sp.style) : null;
   // Staples are assumed on hand, so they aren't offered as styles.
   const groups = ingredientsByFamily().map((g) => ({ family: g.family, items: g.items.filter((i) => !i.staple) })).filter((g) => g.items.length > 0);
@@ -140,15 +140,40 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
         {spares > 0 && (
           <>
             <p className="text-xs text-teal-deep">
-              Plus {sparesLabel(spares)} (sealed) on the shelf.
+              Plus {describeSpares(level)}, sealed, on the shelf.
               {isLow(level) ? " This one's nearly done: open the next when it's finished." : ""}
             </p>
-            <OpenSpareButton id={id} spares={spares} returnTo={self} />
+            <OpenSpareButton id={id} level={level} returnTo={self} />
+            <ul aria-label="Spare bottles" className="flex flex-col">
+              {[...new Set(spareSizesOf(level))].map((s) => {
+                const n = spareSizesOf(level).filter((x) => x === s).length;
+                const what = s === null ? "Size not set" : sizeLabel(s);
+                return (
+                  <li key={s ?? "unknown"} className="flex items-center justify-between gap-3 border-t border-teal/10 py-1 text-xs text-ink-soft">
+                    <span>
+                      {n} × {what}, sealed
+                    </span>
+                    <form action={removeSpare}>
+                      <input type="hidden" name="id" value={id} />
+                      <input type="hidden" name="spares" value={spares} />
+                      <input type="hidden" name="size" value={s ?? ""} />
+                      <button
+                        type="submit"
+                        aria-label={`Remove one spare: ${what}`}
+                        className="min-h-8 px-1 font-semibold text-coral-deep underline underline-offset-2"
+                      >
+                        Remove one
+                      </button>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
           </>
         )}
         <div className="flex flex-wrap items-center gap-2">
           {list && <ShoppingButton ids={[id]} onList={list.has(id)} returnTo={self} />}
-          <BoughtIt id={id} level={level} returnTo={self} itemName={ingredient.name} />
+          <BoughtIt id={id} level={level} barcodeSizes={barcodeSizes} returnTo={self} itemName={ingredient.name} />
         </div>
       </div>
 
@@ -199,11 +224,7 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
             Bottle size
           </label>
           <select id="size" name="size" defaultValue={String(level.sizeMl ?? DEFAULT_SIZE)} className={field}>
-            {sizes.map((s) => (
-              <option key={s} value={s}>
-                {sizeLabel(s)}
-              </option>
-            ))}
+            <SizeOptions also={[level.sizeMl]} />
           </select>
         </div>
         <div>
@@ -254,7 +275,7 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
           hint={
             barcode
               ? "Scanning this barcode fills this bottle in at once, for everyone. Change it if it's wrong, or clear it to take it off."
-              : "Optional. Add it so scanning this bottle next time fills everything in at once, for everyone, with no AI needed."
+              : "Optional. Each bottle size has its own. Add it so scanning this bottle next time fills everything in at once, for everyone, with no AI needed."
           }
         />
         <button type="submit" className="rounded-full bg-teal-deep px-4 py-3 text-base font-bold text-white shadow-sm">

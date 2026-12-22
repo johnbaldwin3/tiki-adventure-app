@@ -5,12 +5,13 @@ import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
 import { fetchBar, fetchShoppingList } from "@/lib/cabinet-data";
 import { BoughtIt, BoughtStatus } from "@/components/bought-it";
-import { describeLeft, sparesLabel, sparesOf } from "@/lib/inventory";
+import { describeLeft, describeSpares, sparesOf } from "@/lib/inventory";
 import { ShoppingButton, ShoppingStatus } from "@/components/shopping-button";
 import { aliasesFor, getIngredient, resolveLine } from "@/lib/ingredients";
 import { RumBadge } from "@/components/rum-badge";
 import { barRumCategory, findBottle, styleCategory } from "@/lib/rum-numbers";
 import { fetchBarRums } from "@/lib/rum-bar-data";
+import { fetchBarcodeSizes } from "@/lib/server/barcode-lookup";
 import { recipeReturn } from "@/lib/recipe-return";
 import { listHref } from "@/lib/list";
 import { byListOrder } from "@/lib/order";
@@ -94,7 +95,8 @@ export default async function IngredientPage({ params, searchParams }: PageProps
   const level = bar?.inventory.get(id);
   const owned = cabinet?.has(id) ?? false;
   const self = `/ingredients/${id}${back?.query ?? ""}`;
-  const stock = level && [describeLeft(level), sparesOf(level) > 0 ? `+ ${sparesLabel(sparesOf(level))}` : null].filter(Boolean).join(" ");
+  const barcodeSizes = owned ? (await fetchBarcodeSizes())(id, cabinet?.get(id)) : [];
+  const stock = level && [describeLeft(level), sparesOf(level) > 0 ? `+ ${describeSpares(level)}` : null].filter(Boolean).join(" ");
   const rum = styleCategory(id);
 
   // What in our bar answers for this ingredient: the style itself, plus (for
@@ -141,7 +143,7 @@ export default async function IngredientPage({ params, searchParams }: PageProps
       {cabinet && !ingredient.staple && (list || owned) && (
         <div className="flex flex-wrap items-center gap-2">
           {list && <ShoppingButton ids={[id]} onList={list.has(id)} returnTo={self} />}
-          {owned && <BoughtIt id={id} level={level} returnTo={self} itemName={ingredient.name} />}
+          {owned && <BoughtIt id={id} level={level} barcodeSizes={barcodeSizes} returnTo={self} itemName={ingredient.name} />}
         </div>
       )}
 

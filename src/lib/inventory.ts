@@ -10,6 +10,19 @@ import { resolveLine } from "./ingredients";
 export const SIZE_CHOICES = [50, 100, 200, 375, 500, 700, 750, 1000, 1750] as const;
 export const DEFAULT_SIZE = 750;
 
+/**
+ * Common sizes sold in fluid ounces: juice cans and cartons, mixers, cream
+ * of coconut. Every size is kept in ml, so a size is "in ounces" when it's
+ * one of these. (Ones that match a metric size, like 25.4 oz, are left out.)
+ */
+export const OZ_CHOICES = [6, 7.5, 8, 8.4, 10, 12, 13.5, 15, 16, 20, 24, 32, 46, 48, 52, 64, 96, 128] as const;
+/** What the label says in ml: a US fluid ounce is 29.57 ml (recipes pour the bar's rounded 30 ml). */
+export const ozSizeMl = (oz: number): number => Math.round(oz * 29.5735);
+/** The size in fluid ounces, if it's one of the ounce sizes (within a ml or two of it); else null. */
+export function sizeOz(ml: number | null): number | null {
+  return ml === null ? null : (OZ_CHOICES.find((oz) => Math.abs(ozSizeMl(oz) - ml) <= 2) ?? null);
+}
+
 /** Quick "how much is left" choices, as a fraction of the bottle. */
 export const LEVEL_CHOICES = [
   { value: 1, label: "Full" },
@@ -26,6 +39,26 @@ export interface BottleLevel {
   remainingMl: number | null;
   /** Sealed bottles of the same thing waiting behind the open one (0 when left out). */
   spares?: number;
+  /** Each spare's size, next to open first (missing or null: same as the open bottle; see spareSizesOf). */
+  spareSizes?: (number | null)[];
+}
+
+/** "750 ml" / "1 L" / "46 oz". */
+export function sizeLabel(ml: number): string {
+  const oz = sizeOz(ml);
+  if (oz !== null) return `${oz} oz`;
+  return ml >= 1000 ? `${ml / 1000} L` : `${ml} ml`;
+}
+
+/** A bottle's saved row -> its level (numeric columns can arrive as strings). */
+export function levelFromRow(row: { size_ml?: unknown; remaining_ml?: unknown; spares?: unknown; spare_sizes?: unknown }): BottleLevel {
+  const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+  return {
+    sizeMl: num(row.size_ml),
+    remainingMl: num(row.remaining_ml),
+    spares: num(row.spares) ?? 0,
+    spareSizes: Array.isArray(row.spare_sizes) ? row.spare_sizes.map(num) : [],
+  };
 }
 
 /** Most spare bottles of one thing we keep count of (matches the database check). */
@@ -82,6 +115,21 @@ export function sparesOf(level: BottleLevel | undefined): number {
   return Number.isInteger(n) && n > 0 ? n : 0;
 }
 
+/** The size of each spare, next to open first: always as many as there are spares. */
+export function spareSizesOf(level: BottleLevel | undefined): (number | null)[] {
+  return Array.from({ length: sparesOf(level) }, (_, i) => level?.spareSizes?.[i] ?? level?.sizeMl ?? null);
+}
+
+/**
+ * The spares' sizes after an edit set the open bottle's size and the spares
+ * count: spares of the open bottle's old size follow the correction, others
+ * keep theirs; added ones are the new size and dropped ones come off the end.
+ */
+export function editSpareSizes(before: BottleLevel | null, sizeMl: number, spares: number): (number | null)[] {
+  const kept = before ? spareSizesOf(before).map((s) => (s === null || s === before.sizeMl ? sizeMl : s)) : [];
+  return Array.from({ length: spares }, (_, i) => kept[i] ?? sizeMl);
+}
+
 /** Running low with no spare to open next: time to buy another (shopping list, home page). */
 export function needsRestock(level: BottleLevel): boolean {
   return isLow(level) && sparesOf(level) === 0;
@@ -97,6 +145,18 @@ export function sparesLabel(n: number): string {
   return `${n} ${n === 1 ? "spare" : "spares"}`;
 }
 
+/** sparesLabel, plus the sizes when any differs from the open bottle (or each other): "3 spares (2 × 750 ml, 1 × 1 L)". */
+export function describeSpares(level: BottleLevel | undefined): string {
+  const sizes = spareSizesOf(level);
+  const label = sparesLabel(sizes.length);
+  const usual = level?.sizeMl ?? sizes[0];
+  if (sizes.every((s) => s === null || s === usual)) return label;
+  if (sizes.length === 1) return `${label} (${sizeLabel(sizes[0]!)})`;
+  const counts = new Map<number | null, number>();
+  for (const s of sizes) counts.set(s, (counts.get(s) ?? 0) + 1);
+  return `${label} (${[...counts].map(([s, n]) => `${n} × ${s === null ? "size not set" : sizeLabel(s)}`).join(", ")})`;
+}
+
 /** Validates a submitted spares count: a whole number 0-99 ("" counts as 0); null when it isn't. */
 export function parseSpares(raw: unknown): number | null {
   if (raw === null || raw === undefined) return 0;
@@ -109,13 +169,13 @@ export function parseSpares(raw: unknown): number | null {
 
 /**
  * Opening the next bottle: one spare comes off the count and becomes the
- * open bottle, full (same size as the one it replaces). Untracked bottles
- * stay untracked. Null when there's no spare to open.
+ * open bottle, full, at its own size. Untracked bottles stay untracked.
+ * Null when there's no spare to open.
  */
-export function openNextBottle(level: BottleLevel): { spares: number; remainingMl: number | null } | null {
-  const spares = sparesOf(level);
-  if (spares === 0) return null;
-  return { spares: spares - 1, remainingMl: level.remainingMl === null ? null : level.sizeMl };
+export function openNextBottle(level: BottleLevel): Required<BottleLevel> | null {
+  if (sparesOf(level) === 0) return null;
+  const [sizeMl, ...spareSizes] = spareSizesOf(level);
+  return { sizeMl, remainingMl: level.remainingMl === null ? null : sizeMl, spares: spareSizes.length, spareSizes };
 }
 
 /** Most bottles "Bought it" adds in one go (a case). */
@@ -136,15 +196,33 @@ export function opensWhenBought(level: BottleLevel): boolean {
 }
 
 /**
- * Buying `count` more of something on the shelf: they wait as sealed
- * spares, except that the first replaces a finished bottle with no spare
+ * Buying `count` more of something on the shelf, each `sizeMl` (null: same
+ * as the open bottle): they wait as sealed spares, except that the first replaces a finished bottle with no spare
  * behind it (full). Null when that's more spares than we keep count of.
  */
-export function buyMore(level: BottleLevel, count: number): { spares: number; remainingMl: number | null } | null {
+export function buyMore(level: BottleLevel, count: number, sizeMl: number | null = null): Required<BottleLevel> | null {
+  const size = sizeMl ?? level.sizeMl;
   const opens = opensWhenBought(level);
-  const spares = sparesOf(level) + count - (opens ? 1 : 0);
-  if (spares > MAX_SPARES) return null;
-  return { spares, remainingMl: opens ? level.sizeMl : level.remainingMl };
+  const spareSizes = [...spareSizesOf(level), ...Array<number | null>(count - (opens ? 1 : 0)).fill(size)];
+  if (spareSizes.length > MAX_SPARES) return null;
+  return {
+    sizeMl: opens ? size : level.sizeMl,
+    remainingMl: opens ? size : level.remainingMl,
+    spares: spareSizes.length,
+    spareSizes,
+  };
+}
+
+/**
+ * Taking one spare of a given size off (added by mistake, given away): the
+ * last one of that size, so the next to open stays put. Null when there's none.
+ */
+export function removeOneSpare(level: BottleLevel, sizeMl: number | null): { spares: number; spareSizes: (number | null)[] } | null {
+  const sizes = spareSizesOf(level);
+  const i = sizes.lastIndexOf(sizeMl);
+  if (i === -1) return null;
+  const spareSizes = sizes.filter((_, n) => n !== i);
+  return { spares: spareSizes.length, spareSizes };
 }
 
 /** Fraction of the bottle left (0-1), or null if we don't know the size or aren't tracking. */
@@ -153,20 +231,28 @@ export function fractionLeft(level: BottleLevel): number | null {
   return Math.max(0, Math.min(1, level.remainingMl / level.sizeMl));
 }
 
-/** "about 210 ml (7 fl oz) left" / "empty". */
+/** "about 210 ml (7 fl oz) left" / "empty"; ounces first for a bottle sized in ounces. */
 export function describeLeft(level: BottleLevel): string | null {
   if (level.remainingMl === null) return null;
   if (level.remainingMl <= 0) return "empty";
   if (level.remainingMl < 5) return "a few drops left";
   const ml = Math.round(level.remainingMl / 5) * 5;
+  const sizeInOz = sizeOz(level.sizeMl);
+  if (sizeInOz !== null) {
+    // By the label's ounces, so a full 32 oz carton reads 32.
+    const left = Math.round((level.remainingMl / level.sizeMl!) * sizeInOz * 4) / 4;
+    return left > 0 ? `about ${formatFraction(left)} fl oz (${ml} ml) left` : `about ${ml} ml left`;
+  }
   const oz = Math.round((level.remainingMl / ML_PER_FL_OZ) * 4) / 4;
   return oz > 0 ? `about ${ml} ml (${formatFraction(oz)} fl oz) left` : `about ${ml} ml left`;
 }
 
-/** Validates a submitted bottle size (one of the choices, or a sane number). */
+/** Validates a submitted bottle size (one of the choices, or a sane number); a near-miss of an ounce size (45.9 oz) becomes that size. */
 export function parseSize(raw: unknown): number | null {
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 10 && n <= 5000 ? Math.round(n) : null;
+  if (!Number.isFinite(n) || n < 10 || n > 5000) return null;
+  const oz = sizeOz(n);
+  return oz !== null ? ozSizeMl(oz) : Math.round(n);
 }
 
 /** Validates a submitted level fraction (0-1). */

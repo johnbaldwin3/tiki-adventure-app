@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buyMore, describeLeft, fractionLeft, isLow, lowThresholdMl, needsRestock, openNextBottle, opensWhenBought, parseBought, parseLevel, parsePercentLeft, parseSize, parseSpares, percentLeft, pourLines, spareReady, sparesLabel, sparesOf } from "./inventory";
+import { buyMore, describeLeft, describeSpares, editSpareSizes, ozSizeMl, sizeLabel, spareSizesOf, fractionLeft, isLow, lowThresholdMl, needsRestock, openNextBottle, removeOneSpare, opensWhenBought, parseBought, parseLevel, parsePercentLeft, parseSize, parseSpares, percentLeft, pourLines, spareReady, sparesLabel, sparesOf } from "./inventory";
 
 describe("pourLines", () => {
   const painkiller = [
@@ -132,8 +132,8 @@ describe("spare bottles", () => {
   });
 
   it("opening the next bottle uses one spare and refills a tracked bottle", () => {
-    expect(openNextBottle({ sizeMl: 750, remainingMl: 0, spares: 3 })).toEqual({ spares: 2, remainingMl: 750 });
-    expect(openNextBottle({ sizeMl: 750, remainingMl: null, spares: 1 })).toEqual({ spares: 0, remainingMl: null });
+    expect(openNextBottle({ sizeMl: 750, remainingMl: 0, spares: 3 })).toEqual({ sizeMl: 750, spares: 2, remainingMl: 750, spareSizes: [750, 750] });
+    expect(openNextBottle({ sizeMl: 750, remainingMl: null, spares: 1 })).toEqual({ sizeMl: 750, spares: 0, remainingMl: null, spareSizes: [] });
     expect(openNextBottle(low)).toBeNull();
   });
 
@@ -150,21 +150,21 @@ describe("spare bottles", () => {
 
 describe("buying more", () => {
   it("adds sealed spares behind the open bottle, tracked or not", () => {
-    expect(buyMore({ sizeMl: 750, remainingMl: 200, spares: 1 }, 3)).toEqual({ spares: 4, remainingMl: 200 });
-    expect(buyMore({ sizeMl: null, remainingMl: null }, 1)).toEqual({ spares: 1, remainingMl: null });
+    expect(buyMore({ sizeMl: 750, remainingMl: 200, spares: 1 }, 3)).toMatchObject({ spares: 4, remainingMl: 200 });
+    expect(buyMore({ sizeMl: null, remainingMl: null }, 1)).toMatchObject({ spares: 1, remainingMl: null });
   });
 
   it("opens the first one when ours is finished with no spare", () => {
     const empty = { sizeMl: 750, remainingMl: 0, spares: 0 };
     expect(opensWhenBought(empty)).toBe(true);
-    expect(buyMore(empty, 1)).toEqual({ spares: 0, remainingMl: 750 });
-    expect(buyMore(empty, 3)).toEqual({ spares: 2, remainingMl: 750 });
+    expect(buyMore(empty, 1)).toMatchObject({ spares: 0, remainingMl: 750 });
+    expect(buyMore(empty, 3)).toMatchObject({ spares: 2, remainingMl: 750 });
     // A spare is already next in line: the new one waits behind it.
-    expect(buyMore({ ...empty, spares: 1 }, 1)).toEqual({ spares: 2, remainingMl: 0 });
+    expect(buyMore({ ...empty, spares: 1 }, 1)).toMatchObject({ spares: 2, remainingMl: 0 });
   });
 
   it("refuses more spares than we count", () => {
-    expect(buyMore({ sizeMl: 750, remainingMl: 750, spares: 98 }, 1)).toEqual({ spares: 99, remainingMl: 750 });
+    expect(buyMore({ sizeMl: 750, remainingMl: 750, spares: 98 }, 1)).toMatchObject({ spares: 99, remainingMl: 750 });
     expect(buyMore({ sizeMl: 750, remainingMl: 750, spares: 98 }, 2)).toBeNull();
   });
 
@@ -172,5 +172,59 @@ describe("buying more", () => {
     expect(parseBought(null)).toBe(1);
     expect(parseBought("12")).toBe(12);
     for (const bad of ["0", "13", "-1", "1.5", "lots"]) expect(parseBought(bad)).toBeNull();
+  });
+});
+
+describe("spares of different sizes", () => {
+  const level = { sizeMl: 750, remainingMl: 100, spares: 1 };
+
+  it("each keeps its own size, and opens at it", () => {
+    const more = buyMore(level, 2, 1000)!;
+    expect(more).toEqual({ sizeMl: 750, remainingMl: 100, spares: 3, spareSizes: [750, 1000, 1000] });
+    expect(describeSpares(more)).toBe("3 spares (1 × 750 ml, 2 × 1 L)");
+    const second = openNextBottle(openNextBottle(more)!)!;
+    expect(second).toEqual({ sizeMl: 1000, remainingMl: 1000, spares: 1, spareSizes: [1000] });
+    expect(describeSpares(second)).toBe("1 spare");
+  });
+
+  it("a finished bottle is replaced at the size bought", () => {
+    expect(buyMore({ sizeMl: 750, remainingMl: 0 }, 1, 1000)).toEqual({ sizeMl: 1000, remainingMl: 1000, spares: 0, spareSizes: [] });
+  });
+
+  it("removes one spare of the size picked", () => {
+    const mixed = { ...level, spares: 3, spareSizes: [750, 1000, 750] };
+    expect(removeOneSpare(mixed, 750)).toEqual({ spares: 2, spareSizes: [750, 1000] });
+    expect(removeOneSpare(mixed, 1000)).toEqual({ spares: 2, spareSizes: [750, 750] });
+    expect(removeOneSpare(mixed, 500)).toBeNull();
+    expect(removeOneSpare({ sizeMl: null, remainingMl: null, spares: 1 }, null)).toEqual({ spares: 0, spareSizes: [] });
+  });
+
+  it("spares saved before sizes were kept count as the open bottle's size", () => {
+    expect(spareSizesOf({ sizeMl: 750, remainingMl: null, spares: 2, spareSizes: [] })).toEqual([750, 750]);
+    expect(spareSizesOf({ sizeMl: 750, remainingMl: null, spares: 1, spareSizes: [1000, 700] })).toEqual([1000]);
+  });
+
+  it("correcting the open bottle's size carries to its spares, not to other sizes", () => {
+    const before = { sizeMl: 750, remainingMl: 100, spares: 2, spareSizes: [750, 1000] };
+    expect(editSpareSizes(before, 700, 3)).toEqual([700, 1000, 700]);
+    expect(editSpareSizes(before, 750, 1)).toEqual([750]);
+    expect(editSpareSizes(null, 750, 1)).toEqual([750]);
+  });
+});
+
+describe("sizes in ounces", () => {
+  it("reads as ounces, with metric sizes left alone", () => {
+    expect(sizeLabel(ozSizeMl(46))).toBe("46 oz");
+    expect([375, 500, 750, 1000, 1750].map(sizeLabel)).toEqual(["375 ml", "500 ml", "750 ml", "1 L", "1.75 L"]);
+  });
+
+  it("levels say ounces first, by the label", () => {
+    expect(describeLeft({ sizeMl: 946, remainingMl: 946 })).toBe("about 32 fl oz (945 ml) left");
+    expect(describeLeft({ sizeMl: 946, remainingMl: 473 })).toBe("about 16 fl oz (475 ml) left");
+  });
+
+  it("snaps a near-miss to the ounce size", () => {
+    expect(parseSize(1361)).toBe(1360);
+    expect(parseSize(944.5)).toBe(946);
   });
 });

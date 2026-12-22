@@ -35,7 +35,9 @@ describe("parseVolumeMl", () => {
     expect(parseVolumeMl("1 Liter")).toBe(1000);
   });
   it("ignores non-volumes and tiny or huge amounts", () => {
-    expect(parseVolumeMl("12 fl oz")).toBeNull();
+    expect(parseVolumeMl("12 fl oz")).toBe(355);
+    expect(parseVolumeMl("Pineapple Juice 46 oz")).toBe(1360);
+    expect(parseVolumeMl("32 FL. OZ. (946 ml)")).toBe(946);
     expect(parseVolumeMl("Lot 5")).toBeNull();
     expect(parseVolumeMl("5 ml")).toBeNull();
     expect(parseVolumeMl(undefined)).toBeNull();

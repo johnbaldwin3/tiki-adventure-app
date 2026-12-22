@@ -1,6 +1,6 @@
 import { openSpare } from "@/app/cabinet/inventory-actions";
 import { getIngredient } from "@/lib/ingredients";
-import { sparesLabel } from "@/lib/inventory";
+import { describeSpares, sizeLabel, spareSizesOf, type BottleLevel } from "@/lib/inventory";
 import { FocusMessage } from "./focus-message";
 
 /**
@@ -10,40 +10,42 @@ import { FocusMessage } from "./focus-message";
  */
 export function OpenSpareButton({
   id,
-  spares,
+  level,
   returnTo,
   anchor,
   itemName,
 }: {
   id: string;
-  spares: number;
+  level: BottleLevel | undefined;
   returnTo: string;
   /** Where to land back on the page, e.g. "low". */
   anchor?: string;
   /** For screen readers when several buttons share a page. */
   itemName?: string;
 }) {
-  if (spares <= 0) return null;
+  const sizes = spareSizesOf(level);
+  if (sizes.length === 0) return null;
+  const nextSize = level?.sizeMl && sizes[0] !== level.sizeMl ? sizes[0] : null;
   return (
     <form action={openSpare} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="spares" value={spares} />
+      <input type="hidden" name="spares" value={sizes.length} />
       <input type="hidden" name="returnTo" value={returnTo} />
       {anchor && <input type="hidden" name="anchor" value={anchor} />}
       <button
         type="submit"
         className="inline-flex min-h-8 items-center gap-1 rounded-full bg-teal-deep px-3 py-1.5 text-xs font-semibold text-white shadow-sm"
       >
-        <span aria-hidden="true">🍾 </span>Open the next bottle{itemName && <span className="sr-only"> of {itemName}</span>}
+        <span aria-hidden="true">🍾 </span>Open the next bottle{nextSize ? ` (${sizeLabel(nextSize)})` : ""}{itemName && <span className="sr-only"> of {itemName}</span>}
       </button>
       <span className="text-xs text-ink-soft">
-        {sparesLabel(spares)} on the shelf
+        {describeSpares(level)} on the shelf
       </span>
     </form>
   );
 }
 
-/** The result of "Open the next bottle" (?spare= on the page it returns to). */
+/** The result of "Open the next bottle" or removing a spare (?spare= on the page it returns to). */
 export function SpareStatus({ status, id }: { status: string | string[] | undefined; id: string | string[] | undefined }) {
   const s = typeof status === "string" ? status : undefined;
   const name = typeof id === "string" ? getIngredient(id)?.name : undefined;
@@ -55,6 +57,13 @@ export function SpareStatus({ status, id }: { status: string | string[] | undefi
       </FocusMessage>
     );
   }
+  if ((s === "removed" && name) || s === "changed") {
+    return (
+      <FocusMessage role="status" className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
+        {s === "removed" ? `Took one spare ${name} off our shelf.` : "The spares had just changed, so nothing was removed. Check them and try again."}
+      </FocusMessage>
+    );
+  }
   if (s === "gone") {
     return (
       <FocusMessage role="status" className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm">
@@ -62,10 +71,10 @@ export function SpareStatus({ status, id }: { status: string | string[] | undefi
       </FocusMessage>
     );
   }
-  if (s === "error") {
+  if (s === "error" || s === "removeerror") {
     return (
       <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
-        Couldn&apos;t open the next bottle. Please try again.
+        {s === "error" ? "Couldn't open the next bottle." : "Couldn't remove that spare."} Please try again.
       </FocusMessage>
     );
   }

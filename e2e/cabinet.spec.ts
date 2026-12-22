@@ -320,8 +320,11 @@ test("bottle levels, 'We made this' counting down (and undo), and running-low al
   await page.goto("/shopping");
   const item = page.getByRole("list", { name: "To buy" }).getByRole("listitem").filter({ hasText: "Navy rum" }).first();
   await expect(item).toContainText("Restock — we're running low (about 70 ml");
-  await page.getByRole("button", { name: "Got it — add to our bar: Navy rum" }).click();
-  await expect(page).toHaveURL(/shopping=bought/);
+  await item.locator("summary").click();
+  await expect(item.getByLabel("What size?")).toHaveValue("700"); // ours, unless changed
+  await item.getByRole("button", { name: "Add to our bar: Navy rum" }).click();
+  await expect(page).toHaveURL(/\/shopping\?bought=added/);
+  await expect(page.getByText(/The list is empty/)).toBeVisible();
   // The new bottle waits as a spare while the open one still has some left.
   await page.goto("/cabinet/levels");
   await expect(row("Navy rum")).toContainText("about 70 ml");
@@ -683,6 +686,10 @@ test("bought it: add one or more bottles from the shelf, the ingredient page and
   // Three at once; a double submit counts them once. It comes off the shopping list.
   await row.locator("summary").click();
   await row.getByLabel("How many bottles?").selectOption("3");
+  // We never said what size ours is, so it has to be picked.
+  await add.click();
+  await expect(page).toHaveURL(/\/cabinet$/);
+  await row.getByLabel("What size?").selectOption("750");
   await row.locator("details form").evaluate((f: HTMLFormElement) => {
     f.requestSubmit();
     f.requestSubmit();
@@ -696,6 +703,7 @@ test("bought it: add one or more bottles from the shelf, the ingredient page and
   await page.goto("/ingredients/navy-rum");
   await expect(page.getByRole("button", { name: "Add to shopping list", exact: true })).toBeVisible();
   await page.locator("summary", { hasText: "Bought it" }).click();
+  await page.getByLabel("What size?").selectOption("750");
   await add.click();
   await expect(page).toHaveURL(/\/ingredients\/navy-rum\?bought=added&id=navy-rum&count=1$/);
   await expect(page.getByRole("status")).toContainText("Added 1 bottle of Navy rum. 4 spares on the shelf now.");
@@ -707,7 +715,7 @@ test("bought it: add one or more bottles from the shelf, the ingredient page and
   await page.goto("/cabinet/bottle/navy-rum");
   await expect(page.getByRole("button", { name: "Add to shopping list", exact: true })).toBeVisible();
   await page.getByLabel(/How much is left/).fill("0");
-  await page.getByLabel(/Spare bottles/).fill("0");
+  await page.getByRole("spinbutton", { name: /Spare bottles/ }).fill("0");
   await page.getByRole("button", { name: "Save this bottle" }).click();
   await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
   await page.goto("/cabinet/bottle/navy-rum");
@@ -716,8 +724,87 @@ test("bought it: add one or more bottles from the shelf, the ingredient page and
   await add.click();
   await expect(page.getByRole("status")).toContainText("Ours was finished, so a new one is open and full. 1 spare on the shelf now.");
   await expect(page.getByLabel(/How much is left/)).toHaveValue("100");
-  await expect(page.getByLabel(/Spare bottles/)).toHaveValue("1");
+  await expect(page.getByRole("spinbutton", { name: /Spare bottles/ })).toHaveValue("1");
   await axe();
+});
+
+test("bought it in another size: its own barcode, its own size when opened, and sizes in ounces", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet and barcodes");
+  const self = "/cabinet/bottle/navy-rum";
+  const add = page.getByRole("button", { name: "Add to our bar: Navy rum" });
+  const saveBottle = page.getByRole("button", { name: "Save this bottle" });
+  const buy = async (size: string, barcode?: string) => {
+    await page.goto(self);
+    await page.locator("summary", { hasText: "Bought it" }).click();
+    await page.getByLabel("What size?").selectOption(size);
+    if (barcode) await page.getByLabel(/^Barcode for the/).fill(barcode);
+    await add.click();
+  };
+
+  // A 750 ml bottle with its barcode, nearly gone.
+  await signIn(page, JOHN, "/cabinet/scan?type=1");
+  await page.getByLabel("Bottle", { exact: true }).fill("Size Test Rum");
+  await page.getByLabel("Style in our catalog").selectOption("navy-rum");
+  await page.getByLabel("Bottle size").selectOption("750");
+  await page.getByLabel("Barcode").fill("4006381333931");
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=navy-rum/);
+
+  // Same size: no barcode asked. Another size: it is, and the 750 ml one is refused.
+  await page.goto(self);
+  await page.locator("summary", { hasText: "Bought it" }).click();
+  await expect(page.getByLabel("What size?")).toHaveValue("750");
+  await expect(page.getByLabel(/^Barcode for the/)).toHaveCount(0);
+  await page.getByLabel("What size?").selectOption("1000");
+  await expect(page.getByLabel("Barcode for the 1 L bottle")).toBeVisible();
+  await expect(page).toHaveTitle(/Equal Parts/);
+  const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(scan.violations).toEqual([]);
+  await buy("1000", "4006381333931");
+  await expect(page.getByRole("alert").filter({ hasText: "already saved for a different bottle or size" })).toBeFocused();
+  await expect(page.getByRole("spinbutton", { name: /Spare bottles/ })).toHaveValue("0");
+  await buy("1000", "5901234123457");
+  await expect(page.getByRole("status")).toContainText("Added 1 bottle of Navy rum. 1 spare (1 L) on the shelf now.");
+  // The open 750 ml bottle keeps its own barcode, and the 1 L one is known now.
+  await expect(page.getByLabel("Barcode", { exact: true })).toHaveValue("4006381333931");
+  await page.goto(self);
+  await page.locator("summary", { hasText: "Bought it" }).click();
+  await page.getByLabel("What size?").selectOption("1000");
+  await expect(page.getByLabel(/^Barcode for the/)).toHaveCount(0);
+
+  // A spare added by mistake comes off again on this screen, by size; a double submit takes one.
+  await buy("750");
+  const spares = page.getByRole("list", { name: "Spare bottles" });
+  await expect(spares.getByRole("listitem")).toHaveText([/1 × 1 L, sealed/, /1 × 750 ml, sealed/]);
+  await spares.locator("form").nth(1).evaluate((f: HTMLFormElement) => {
+    f.requestSubmit();
+    f.requestSubmit();
+  });
+  await expect(page).toHaveURL(/spare=(removed|changed)&id=navy-rum$/);
+  await expect(spares.getByRole("listitem")).toHaveText([/1 × 1 L, sealed/]);
+  await expect(page.getByRole("spinbutton", { name: /Spare bottles/ })).toHaveValue("1");
+  const removeScan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(removeScan.violations).toEqual([]);
+
+  // Opening it: the open bottle is 1 L, full, with the 1 L barcode.
+  await page.getByRole("button", { name: "Open the next bottle (1 L)" }).click();
+  await expect(page).toHaveURL(/spare=opened/);
+  await page.goto(self);
+  await expect(page.getByLabel("Bottle size")).toHaveValue("1000");
+  await expect(page.getByLabel(/How much is left/)).toHaveValue("100");
+  await expect(page.getByLabel("Barcode", { exact: true })).toHaveValue("5901234123457");
+
+  // Changing the size on the edit page leaves that barcode with its size and asks for a new one. Ounces work too.
+  await page.getByLabel("Bottle size").selectOption({ label: "32 oz" });
+  await saveBottle.click();
+  await expect(page.getByRole("status")).toContainText("Its old barcode is for the old size, so it needs a new one.");
+  await expect(page.getByRole("region", { name: "On the shelf" })).toContainText("about 32 fl oz (945 ml) left");
+  await page.goto(self);
+  await expect(page.getByLabel("Barcode", { exact: true })).toHaveValue("");
+  await page.goto("/cabinet/scan?barcode=1");
+  await page.getByLabel("Or type the number under the bars").fill("5901234123457");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByLabel("Bottle size")).toHaveValue("1000");
 });
 
 test("edit one bottle (style, name, size, level), remove it, and clear the whole bar", async ({ page }, testInfo) => {
@@ -753,20 +840,20 @@ test("edit one bottle (style, name, size, level), remove it, and clear the whole
 
   // Spare bottles: counted on the shelf, and one can be opened from here.
   await page.goto("/cabinet/bottle/navy-rum");
-  await page.getByLabel(/Spare bottles/).fill("2");
+  await page.getByRole("spinbutton", { name: /Spare bottles/ }).fill("2");
   await page.getByRole("button", { name: "Save this bottle" }).click();
   await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
   await expect(shelf).toContainText("+ 2 spares");
   await page.goto("/cabinet/bottle/navy-rum");
-  await expect(page.getByText("Plus 2 spares (sealed) on the shelf.")).toBeVisible();
+  await expect(page.getByText("Plus 2 spares, sealed, on the shelf.")).toBeVisible();
   await page.getByRole("button", { name: /Open the next bottle/ }).click();
   await expect(page).toHaveURL(/\/cabinet\/bottle\/navy-rum\?spare=opened&id=navy-rum$/);
   await expect(page.getByRole("status")).toContainText("Opened the next bottle of Navy rum.");
   await expect(page.getByText("about 700 ml")).toBeVisible();
-  await expect(page.getByLabel(/Spare bottles/)).toHaveValue("1");
+  await expect(page.getByRole("spinbutton", { name: /Spare bottles/ })).toHaveValue("1");
   // Back to the bottle we were checking below (40% of 700 ml, no spares).
   await page.getByLabel(/How much is left/).fill("40");
-  await page.getByLabel(/Spare bottles/).fill("0");
+  await page.getByRole("spinbutton", { name: /Spare bottles/ }).fill("0");
   await page.getByRole("button", { name: "Save this bottle" }).click();
   await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=navy-rum$/);
   await expect(shelf).not.toContainText("spare");

@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { getSignedInUser } from "./auth/current-taster";
 import { getIngredient } from "./ingredients";
-import type { BottleLevel, RecordedPourLine } from "./inventory";
+import { levelFromRow, type BottleLevel, type RecordedPourLine } from "./inventory";
 import { createSupabaseServerClient } from "./supabase-server";
 
 /** ingredient id -> exact bottle owned (or null if not specified). */
@@ -19,22 +19,21 @@ export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: I
   const user = await getSignedInUser();
   if (!user?.taster) return null;
   const db = await createSupabaseServerClient();
-  const { data, error } = await db.from("cabinet_items").select("ingredient_id, bottle, size_ml, remaining_ml, spares");
+  const { data, error } = await db.from("cabinet_items").select("ingredient_id, bottle, size_ml, remaining_ml, spares, spare_sizes");
   if (error) throw new Error(`Failed to fetch cabinet: ${error.message}`);
   const cabinet: Cabinet = new Map();
   const inventory: Inventory = new Map();
-  const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
   for (const row of (data ?? []) as {
     ingredient_id: string;
     bottle: string | null;
     size_ml: number | string | null;
     remaining_ml: number | string | null;
     spares?: number | string | null;
+    spare_sizes?: unknown;
   }[]) {
     if (!getIngredient(row.ingredient_id)) continue;
     cabinet.set(row.ingredient_id, row.bottle);
-    // numeric columns: accept numbers or numeric strings
-    inventory.set(row.ingredient_id, { sizeMl: num(row.size_ml), remainingMl: num(row.remaining_ml), spares: num(row.spares) ?? 0 });
+    inventory.set(row.ingredient_id, levelFromRow(row));
   }
   return { cabinet, inventory };
 });

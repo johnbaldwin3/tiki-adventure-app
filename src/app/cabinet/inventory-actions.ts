@@ -8,14 +8,14 @@ import { fetchCocktailBySlug } from "@/lib/cocktails-data";
 import { getIngredient } from "@/lib/ingredients";
 import type { DrinkVersions } from "@/lib/versions";
 import { fetchCocktailVersions } from "@/lib/versions-data";
-import { buyMore, DEFAULT_SIZE, needsRestock, openNextBottle, opensWhenBought, parseBought, parseLevel, type BottleLevel, parsePercentLeft, parseSize, parseSpares, pourLines } from "@/lib/inventory";
+import { buyMore, DEFAULT_SIZE, editSpareSizes, levelFromRow, needsRestock, openNextBottle, opensWhenBought, parseBought, parseLevel, removeOneSpare, type BottleLevel, parsePercentLeft, parseSize, parseSpares, pourLines } from "@/lib/inventory";
 import { normalizeBottle } from "@/lib/cabinet";
 import { withParam } from "@/lib/shopping";
 import { SLUG_PATTERN } from "@/lib/slug";
 import { MAX_SERVINGS } from "@/lib/amounts";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { normalizeBarcode } from "@/lib/barcode";
-import { forgetBarcode, rememberBarcode } from "@/lib/server/barcode-lookup";
+import { forgetBarcode, lookupOurs, rememberBarcode } from "@/lib/server/barcode-lookup";
 import { todayInEastern } from "@/lib/tasting-form";
 
 /**
@@ -28,16 +28,15 @@ import { todayInEastern } from "@/lib/tasting-form";
 
 type ServerDb = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
-/** One bottle's size, level and spares as saved now; null when it's not on the shelf. */
-async function readLevel(db: ServerDb, id: string): Promise<{ level: BottleLevel | null; error: unknown }> {
+/** One bottle's name, size, level and spares as saved now; level is null when it's not on the shelf. */
+async function readLevel(db: ServerDb, id: string): Promise<{ level: BottleLevel | null; bottle: string | null; error: unknown }> {
   const { data, error } = await db
     .from("cabinet_items")
-    .select("size_ml, remaining_ml, spares")
+    .select("bottle, size_ml, remaining_ml, spares, spare_sizes")
     .eq("ingredient_id", id)
     .maybeSingle();
-  if (error || !data) return { level: null, error };
-  const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
-  return { level: { sizeMl: num(data.size_ml), remainingMl: num(data.remaining_ml), spares: num(data.spares) ?? 0 }, error: null };
+  if (error || !data) return { level: null, bottle: null, error };
+  return { level: levelFromRow(data), bottle: data.bottle as string | null, error: null };
 }
 
 /** Takes something off the shopping list (best effort: the bar itself is already saved). */
@@ -75,6 +74,7 @@ export async function setBottleLevel(formData: FormData): Promise<void> {
     .update({
       size_ml: size,
       remaining_ml: untrack ? null : Math.round(size * level! * 10) / 10,
+      ...(before ? { spare_sizes: editSpareSizes(before, size, before.spares ?? 0) } : {}),
       updated_by: taster.id,
     })
     .eq("ingredient_id", id)
@@ -92,7 +92,7 @@ export async function setBottleLevel(formData: FormData): Promise<void> {
 
 /**
  * "Open the next bottle": one sealed spare becomes the open bottle (full,
- * same size) and the spares count goes down by one. The form sends the
+ * at its own size) and the spares count goes down by one. The form sends the
  * spares count it showed, and the update only applies while that's still
  * the count, so a double tap (or both of us tapping) opens one bottle, not two.
  */
@@ -121,7 +121,7 @@ export async function openSpare(formData: FormData): Promise<void> {
   if (!next) redirect(back("gone"));
   const { data, error } = await db
     .from("cabinet_items")
-    .update({ spares: next.spares, remaining_ml: next.remainingMl, updated_by: taster.id })
+    .update({ size_ml: next.sizeMl, remaining_ml: next.remainingMl, spares: next.spares, spare_sizes: next.spareSizes, updated_by: taster.id })
     .eq("ingredient_id", id)
     .eq("spares", expected)
     .select("ingredient_id");
@@ -141,7 +141,9 @@ export async function openSpare(formData: FormData): Promise<void> {
  * (see buyMore) and takes it off the shopping list. The form sends the
  * spares count it showed and whether the open bottle was finished, and
  * nothing is added unless both still hold, so a double tap (or both of us
- * tapping) counts the bottles once.
+ * tapping) counts the bottles once. Each size has its own barcode: one
+ * sent along is saved for the size bought, and refused if it's already
+ * saved for another bottle or size.
  */
 export async function boughtMore(formData: FormData): Promise<void> {
   const returnTo = safeNextPath(String(formData.get("returnTo") ?? "/cabinet"));
@@ -152,20 +154,34 @@ export async function boughtMore(formData: FormData): Promise<void> {
   const count = parseBought(formData.get("count"));
   const expected = parseSpares(formData.get("spares"));
   if (!taster || count === null || expected === null) redirect(back("error"));
+  const size = parseSize(formData.get("size"));
+  if (size === null) redirect(back("size"));
+  const rawBarcode = String(formData.get("barcode") ?? "").trim();
+  const barcode = normalizeBarcode(rawBarcode);
+  if (rawBarcode && !barcode) redirect(back("barcode"));
 
   const db = await createSupabaseServerClient();
-  const { level, error: readError } = await readLevel(db, id);
+  const { level, bottle, error: readError } = await readLevel(db, id);
   if (!level) {
     console.error("boughtMore: read failed", readError);
     redirect(back("error"));
   }
   const opens = opensWhenBought(level);
   if (level.spares !== expected || opens !== (formData.get("opens") === "1")) redirect(back("changed"));
-  const next = buyMore(level, count);
+  const next = buyMore(level, count, size);
   if (!next) redirect(back("max"));
+  if (barcode) {
+    const saved = await lookupOurs(barcode);
+    if (saved && (saved.catalogId !== id || (saved.sizeMl !== null && saved.sizeMl !== size))) redirect(back("taken"));
+  }
   const { data, error } = await db
     .from("cabinet_items")
-    .update({ spares: next.spares, ...(opens ? { remaining_ml: next.remainingMl } : {}), updated_by: taster.id })
+    .update({
+      ...(opens ? { size_ml: next.sizeMl, remaining_ml: next.remainingMl } : {}),
+      spares: next.spares,
+      spare_sizes: next.spareSizes,
+      updated_by: taster.id,
+    })
     .eq("ingredient_id", id)
     .eq("spares", expected)
     .select("ingredient_id");
@@ -175,10 +191,52 @@ export async function boughtMore(formData: FormData): Promise<void> {
   }
   if (!data || data.length === 0) redirect(back("changed"));
   await takeOffList(db, id);
+  if (barcode) {
+    await rememberBarcode(barcode, { product: bottle || getIngredient(id)!.name, ingredientId: id, sizeMl: size }, taster.id);
+  }
   revalidatePath("/cabinet");
   revalidatePath("/shopping");
   revalidatePath("/");
   redirect(withParam(back(opens ? "opened" : "added"), "count", String(count)));
+}
+
+/**
+ * "Remove one" on the bottle's edit page: takes one sealed spare of that
+ * size off, leaving the open bottle alone. Like opening one, it only
+ * applies while the count is still what the page showed.
+ */
+export async function removeSpare(formData: FormData): Promise<void> {
+  const id = String(formData.get("id") ?? "");
+  if (!getIngredient(id)) redirect("/cabinet");
+  const page = `/cabinet/bottle/${encodeURIComponent(id)}`;
+  const back = (status: string) => withParam(withParam(page, "spare", status), "id", id);
+  const taster = await requireTaster(page);
+  const expected = parseSpares(formData.get("spares"));
+  if (!taster || !expected) redirect(back("removeerror"));
+  const db = await createSupabaseServerClient();
+  const { level, error: readError } = await readLevel(db, id);
+  if (!level) {
+    console.error("removeSpare: read failed", readError);
+    redirect(back("removeerror"));
+  }
+  // Blank: a spare whose size was never set.
+  const next = level.spares === expected ? removeOneSpare(level, Number(formData.get("size")) || null) : null;
+  if (!next) redirect(back("changed"));
+  const { data, error } = await db
+    .from("cabinet_items")
+    .update({ spares: next.spares, spare_sizes: next.spareSizes, updated_by: taster.id })
+    .eq("ingredient_id", id)
+    .eq("spares", expected)
+    .select("ingredient_id");
+  if (error) {
+    console.error("removeSpare failed", error);
+    redirect(back("removeerror"));
+  }
+  if (!data || data.length === 0) redirect(back("changed"));
+  revalidatePath("/cabinet");
+  revalidatePath("/shopping");
+  revalidatePath("/");
+  redirect(back("removed"));
 }
 
 /**
@@ -208,17 +266,18 @@ export async function saveBottle(formData: FormData): Promise<void> {
   if (rawBarcode && !barcode) redirect(withParam(page, "bottle", "barcode"));
   const oldBarcode = normalizeBarcode(formData.get("oldBarcode"));
 
+  const db = await createSupabaseServerClient();
+  const { level: before } = await readLevel(db, id);
   const fields = {
     bottle: normalizeBottle(formData.get("bottle")),
     size_ml: size,
     remaining_ml: left === "untracked" ? null : Math.round(size * left * 10) / 10,
     spares,
+    spare_sizes: editSpareSizes(before, size, spares),
     updated_by: taster.id,
   };
-  const db = await createSupabaseServerClient();
 
   if (style.id === id) {
-    const { level: before } = await readLevel(db, id);
     const { data, error } = await db.from("cabinet_items").update(fields).eq("ingredient_id", id).select("ingredient_id");
     if (error || !data || data.length === 0) {
       console.error("saveBottle failed", error);
@@ -245,15 +304,20 @@ export async function saveBottle(formData: FormData): Promise<void> {
     const { error: removeError } = await db.from("cabinet_items").delete().in("ingredient_id", [id]);
     if (removeError) console.error("saveBottle: move cleanup failed", removeError);
   }
-  // Its barcode (shared by everyone): kept in step with the bottle's name, style and size;
+  // Its barcode (shared by everyone): kept in step with the bottle's name and style;
   // a changed or cleared one comes off (best effort -- the bottle itself is saved).
-  if (barcode) {
+  // Another size has another barcode, so after a size change the old one stays
+  // with the old size, and we ask for the new one.
+  const sizeChanged = !!oldBarcode && !!before?.sizeMl && before.sizeMl !== size;
+  const needsBarcode = sizeChanged && (!barcode || barcode === oldBarcode);
+  if (barcode && !needsBarcode) {
     await rememberBarcode(barcode, { product: fields.bottle || style.name, ingredientId: style.id, sizeMl: size }, taster.id);
   }
-  if (oldBarcode && oldBarcode !== barcode) await forgetBarcode(oldBarcode, id);
+  if (oldBarcode && oldBarcode !== barcode && !sizeChanged) await forgetBarcode(oldBarcode, id);
   revalidatePath("/cabinet");
   revalidatePath("/shopping");
-  redirect(withParam(withParam("/cabinet", "bottle", "saved"), "id", style.id));
+  const saved = withParam(withParam("/cabinet", "bottle", "saved"), "id", style.id);
+  redirect(needsBarcode ? withParam(saved, "newsize", "1") : saved);
 }
 
 /** Takes one bottle off the shelf (from its edit page). */

@@ -1,4 +1,6 @@
 import "server-only";
+import { cache } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { INGREDIENTS } from "@/data/ingredients";
 import { asUpcA, parseVolumeMl, productName, tidy } from "../barcode";
 import { guessStyle, normalizeName } from "../bottle-guess";
@@ -123,7 +125,7 @@ export async function rememberBarcode(
 }
 
 /** Bottles saved by barcode, for suggestions while typing (empty if the table isn't there yet). */
-export async function fetchScannedBottles(): Promise<{ product: string; catalogId: string; sizeMl: number | null }[]> {
+export const fetchScannedBottles = cache(async (): Promise<{ product: string; catalogId: string; sizeMl: number | null }[]> => {
   const db = await createSupabaseServerClient();
   const { data, error } = await db
     .from("bottle_barcodes")
@@ -137,17 +139,31 @@ export async function fetchScannedBottles(): Promise<{ product: string; catalogI
   return ((data ?? []) as { product: string; ingredient_id: string; size_ml: number | string | null }[])
     .map((r) => ({ product: tidy(r.product), catalogId: knownId(r.ingredient_id), sizeMl: parseSize(r.size_ml) }))
     .filter((r) => r.product && r.catalogId);
+});
+
+/** Which sizes of a bottle (its style and name) already have a barcode saved. Best effort: none if they can't load. */
+export async function fetchBarcodeSizes(): Promise<(ingredientId: string, bottle: string | null | undefined) => number[]> {
+  const saved = await fetchScannedBottles().catch((err) => {
+    unstable_rethrow(err);
+    console.error("failed to load barcode sizes", err);
+    return [];
+  });
+  return (ingredientId, bottle) => {
+    const want = normalizeName(bottle || getIngredient(ingredientId)?.name || "").trim();
+    return saved.flatMap((b) => (b.catalogId === ingredientId && b.sizeMl && normalizeName(b.product).trim() === want ? [b.sizeMl] : []));
+  };
 }
 
 /**
- * The barcode saved for one bottle in our bar (its style and name), or null.
- * A bottle with no name of its own is saved under its style's name.
+ * The barcode saved for one bottle in our bar (its style, name and size: a
+ * different size has a different barcode), or null. A bottle with no name
+ * of its own is saved under its style's name.
  */
-export async function barcodeForBottle(ingredientId: string, product: string): Promise<string | null> {
+export async function barcodeForBottle(ingredientId: string, product: string, sizeMl: number | null): Promise<string | null> {
   const db = await createSupabaseServerClient();
   const { data, error } = await db
     .from("bottle_barcodes")
-    .select("barcode, product")
+    .select("barcode, product, size_ml")
     .eq("ingredient_id", ingredientId)
     .order("updated_at", { ascending: false })
     .limit(50);
@@ -156,7 +172,10 @@ export async function barcodeForBottle(ingredientId: string, product: string): P
     return null;
   }
   const want = normalizeName(product).trim();
-  const row = ((data ?? []) as { barcode: string; product: string }[]).find((r) => normalizeName(r.product).trim() === want);
+  const row = ((data ?? []) as { barcode: string; product: string; size_ml: number | string | null }[]).find((r) => {
+    const size = parseSize(r.size_ml);
+    return normalizeName(r.product).trim() === want && (sizeMl === null || size === null || size === sizeMl);
+  });
   return row?.barcode ?? null;
 }
 

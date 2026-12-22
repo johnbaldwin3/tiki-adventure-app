@@ -331,7 +331,7 @@ const tables = { cocktails, tasters, tastings };
 // tasters, and the owner column must be the signed-in taster -- mirroring
 // RLS. Upserts honour Prefer: resolution=ignore-duplicates like PostgREST.
 const shared = {
-  cabinet_items: { rows: new Map(), owner: "updated_by", columns: ["bottle", "size_ml", "remaining_ml", "spares", "rum_category", "rum_category_basis"], defaults: { spares: 0 } },
+  cabinet_items: { rows: new Map(), owner: "updated_by", columns: ["bottle", "size_ml", "remaining_ml", "spares", "spare_sizes", "rum_category", "rum_category_basis"], defaults: { spares: 0, spare_sizes: [] } },
   shopping_items: { rows: new Map(), owner: "added_by", columns: [] },
 };
 
