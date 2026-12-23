@@ -6,7 +6,7 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { safeNextPath } from "@/lib/auth/validate";
 import { getIngredient } from "@/lib/ingredients";
 import { withParam } from "@/lib/shopping";
-import { buyMore, levelFromRow } from "@/lib/inventory";
+import { buyMore, levelFor, stockFields } from "@/lib/inventory";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 /**
@@ -89,7 +89,7 @@ export async function boughtShoppingItem(formData: FormData): Promise<void> {
   // What we already have, read before the add below puts the rest on the shelf.
   const { data: owned, error: readError } = await db
     .from("cabinet_items")
-    .select("ingredient_id, size_ml, remaining_ml, spares, spare_sizes")
+    .select("ingredient_id, size_ml, pack_ml, remaining_ml, spares, spare_sizes")
     .in("ingredient_id", ids);
   if (readError) {
     console.error("boughtShoppingItem: read failed", readError);
@@ -106,12 +106,12 @@ export async function boughtShoppingItem(formData: FormData): Promise<void> {
     redirect(withParam(returnTo, "shopping", "error"));
   }
   for (const row of owned ?? []) {
-    // Null: already at the most spares we count, so there's nothing to change.
-    const next = buyMore(levelFromRow(row), 1);
+    // Null: already at the most we count (or a mixer whose size we don't know), so there's nothing to change.
+    const next = buyMore(levelFor(row.ingredient_id, row), 1);
     if (!next) continue;
     const { error } = await db
       .from("cabinet_items")
-      .update({ remaining_ml: next.remainingMl, spares: next.spares, spare_sizes: next.spareSizes, updated_by: taster.id })
+      .update({ ...stockFields(next), updated_by: taster.id })
       .eq("ingredient_id", row.ingredient_id);
     if (error) {
       console.error("boughtShoppingItem: adding a bottle failed", error);

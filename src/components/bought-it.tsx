@@ -1,21 +1,19 @@
 import Link from "next/link";
-import { getIngredient } from "@/lib/ingredients";
-import { describeSpares, MAX_SPARES, sparesOf, type BottleLevel } from "@/lib/inventory";
+import { getIngredient, isMixer } from "@/lib/ingredients";
+import { describeLeft, describeSpares, levelFor, MAX_SPARES, sizeLabel, sparesOf, type BottleLevel } from "@/lib/inventory";
 import { BoughtItForm } from "./bought-it-form";
 import { FocusMessage } from "./focus-message";
 import { quietLink } from "./shopping-button";
 
-const NOT_TRACKED: BottleLevel = { sizeMl: null, remainingMl: null };
-
 /**
- * "Bought it" for a bottle on our shelf. The first tap only opens a small
+ * "Bought it" for a bottle on our shelf (or any mixer, on it or not). The first tap only opens a small
  * "how many, what size?" step (a <details>, so it works without JavaScript); nothing
  * is added until "Add to our bar". Sends the stock it shows, so a double
  * tap counts the bottles once.
  */
 export function BoughtIt({
   id,
-  level = NOT_TRACKED,
+  level = levelFor(id, {}),
   barcodeSizes = [],
   returnTo,
   itemName,
@@ -55,7 +53,7 @@ export function BoughtIt({
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
 const PROBLEMS: Record<string, string | undefined> = {
-  max: `We keep count of up to ${MAX_SPARES} spares, and that would be more.`,
+  max: `Nothing was added: that would be more than we keep count of (${MAX_SPARES} spares, or about 100 litres of a mixer).`,
   size: "Nothing was added: pick the bottle size first.",
   barcode: "Nothing was added: that barcode isn't valid. Check the numbers under the bars (12 or 13 digits), or leave it out.",
   taken: "Nothing was added: that barcode is already saved for a different bottle or size. Check the size you picked and the barcode.",
@@ -67,7 +65,7 @@ export function BoughtStatus({
   status,
   id,
   count,
-  level = NOT_TRACKED,
+  level = { sizeMl: null, remainingMl: null },
 }: {
   status: string | string[] | undefined;
   id: string | string[] | undefined;
@@ -89,7 +87,9 @@ export function BoughtStatus({
         role="status"
         className="rounded-2xl border border-teal/30 bg-card p-3 text-sm text-teal-deep shadow-sm"
       >
-        Added {n} {n === 1 ? "bottle" : "bottles"} of {name}.{" "}
+        {isMixer(itemId!) && level.sizeMl
+          ? `Added ${n} × ${sizeLabel(level.sizeMl)} of ${name}. Now ${describeLeft(level)}. `
+          : `Added ${n} ${n === 1 ? "bottle" : "bottles"} of ${name}. `}
         {s === "opened" ? "Ours was finished, so a new one is open and full. " : ""}
         {spares > 0 ? `${describeSpares(level)} on the shelf now. ` : ""}
         <Link href={`/cabinet/bottle/${encodeURIComponent(itemId!)}`} className="font-semibold underline underline-offset-2">

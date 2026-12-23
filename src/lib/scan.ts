@@ -1,7 +1,7 @@
 import { INGREDIENTS } from "@/data/ingredients";
 import { normalizeBottle } from "./cabinet";
-import { getIngredient } from "./ingredients";
-import { MAX_SPARES, parseSize, SIZE_CHOICES, sizeOz, spareSizesOf, type BottleLevel } from "./inventory";
+import { getIngredient, isMixer } from "./ingredients";
+import { MAX_MIXER_BOUGHT, MAX_SPARES, MAX_VOLUME_ML, parseSize, SIZE_CHOICES, sizeOz, spareSizesOf, stockFields, type BottleLevel } from "./inventory";
 
 /** A size the model read that isn't a usual bottle size (e.g. 70 for "70cl") gets a warning to check it. */
 function sizeWarning(size: number | null, what: string): string[] {
@@ -77,7 +77,7 @@ ${catalog()}`;
 export const RECEIPT_SYSTEM = `You read a shop receipt for a home bar inventory: list each purchased item.
 - Include every item, but give catalogId "" for anything that isn't a bar ingredient (food, bags, tax lines, deposits, discounts).
 - product: expand receipt abbreviations only when clear (e.g. "PLNTN OFTD 750" -> "Plantation O.F.T.D."); otherwise copy the line.
-- quantity: how many were bought (default 1).
+- quantity: how many were bought (default 1). A multipack counts each can or bottle: one 24-pack of 8 oz cans is quantity 24 and sizeMl 237.
 - List at most 40 items.
 ${RULES}
 
@@ -164,7 +164,7 @@ export function receiptFromModel(raw: unknown): ReceiptDraft | null {
       product: str(i.product, 120),
       catalogId: knownId(i.catalogId),
       sizeMl: typeof i.sizeMl === "number" && i.sizeMl > 0 ? parseSize(i.sizeMl) : null,
-      quantity: typeof i.quantity === "number" && i.quantity >= 1 && i.quantity <= 24 ? Math.round(i.quantity) : 1,
+      quantity: typeof i.quantity === "number" && i.quantity >= 1 && i.quantity <= MAX_MIXER_BOUGHT ? Math.round(i.quantity) : 1,
     }))
     .filter((i) => i.line || i.product)
     .slice(0, 40);
@@ -191,15 +191,16 @@ export interface BottleSave {
 const readMode = (raw: unknown): BottleSave["mode"] => (raw === "spare" ? "spare" : "replace");
 const readCount = (raw: unknown): number => {
   const n = Number(raw);
-  return Number.isInteger(n) && n >= 1 && n <= 24 ? n : 1;
+  return Number.isInteger(n) && n >= 1 && n <= MAX_MIXER_BOUGHT ? n : 1;
 };
 
 /** A cabinet row to write (insert, or replace the open bottle). */
 export interface CabinetUpsert {
   ingredient_id: string;
   bottle: string | null;
-  size_ml: number;
-  remaining_ml: number;
+  size_ml: number | null;
+  pack_ml: number | null;
+  remaining_ml: number | null;
   spares: number;
   spare_sizes: (number | null)[];
 }
@@ -210,15 +211,25 @@ export interface CabinetUpsert {
  * "replace" become upserts (the open bottle, plus extra bought bottles as
  * spares, keeping spares we had); "spare" on a style we have just adds to
  * its spares (capped at MAX_SPARES). Each spare keeps its own size.
+ * Mixers add up instead: `mixerAdds` has the new total of each one we have
+ * (two receipt lines of the same mixer count together).
  */
 export function planBottleSaves(
   saves: BottleSave[],
   have: Map<string, BottleLevel>
-): { upserts: CabinetUpsert[]; spareAdds: { ingredientId: string; from: number; to: number; sizes: (number | null)[] }[] } {
+): { upserts: CabinetUpsert[]; spareAdds: { ingredientId: string; from: number; to: number; sizes: (number | null)[] }[]; mixerAdds: { ingredientId: string; level: BottleLevel }[] } {
   const upserts: CabinetUpsert[] = [];
   const spareAdds: { ingredientId: string; from: number; to: number; sizes: (number | null)[] }[] = [];
+  const mixers = new Map<string, { isNew: boolean; bottle: string | null; level: BottleLevel }>();
   for (const s of saves) {
     const now = have.get(s.ingredientId);
+    if (isMixer(s.ingredientId)) {
+      const isNew = now === undefined || s.mode === "replace";
+      const m = mixers.get(s.ingredientId) ?? { isNew, bottle: s.bottle, level: { sizeMl: null, remainingMl: isNew ? 0 : now.remainingMl } };
+      const total = Math.min(MAX_VOLUME_ML, (m.level.remainingMl ?? 0) + s.remainingMl * s.count);
+      mixers.set(s.ingredientId, { ...m, level: { sizeMl: s.sizeMl, remainingMl: total, byVolume: true } });
+      continue;
+    }
     const had = spareSizesOf(now);
     const withMore = (n: number) => [...had, ...Array<number>(n).fill(s.sizeMl)].slice(0, MAX_SPARES);
     if (now !== undefined && s.mode === "spare") {
@@ -231,12 +242,15 @@ export function planBottleSaves(
       ingredient_id: s.ingredientId,
       bottle: s.bottle,
       size_ml: s.sizeMl,
+      pack_ml: null,
       remaining_ml: s.remainingMl,
       spares: spareSizes.length,
       spare_sizes: spareSizes,
     });
   }
-  return { upserts, spareAdds };
+  for (const [id, m] of mixers) if (m.isNew) upserts.push({ ingredient_id: id, bottle: m.bottle, ...stockFields(m.level) });
+  const mixerAdds = [...mixers].filter(([, m]) => !m.isNew).map(([ingredientId, m]) => ({ ingredientId, level: m.level }));
+  return { upserts, spareAdds, mixerAdds };
 }
 
 type FormLike = { get(name: string): unknown; getAll(name: string): unknown[] };
@@ -254,7 +268,7 @@ export function readBottleForm(form: FormLike): BottleSave | null {
     sizeMl: size,
     remainingMl: Math.round(size * (pct / 100) * 10) / 10,
     mode: readMode(form.get("mode")),
-    count: 1,
+    count: isMixer(id) ? readCount(form.get("count")) : 1,
   };
 }
 
@@ -262,7 +276,7 @@ export interface RowProblem {
   row: number;
   style: boolean;
   size: boolean;
-  /** Another ticked row has the same style (the bar tracks one bottle per style). */
+  /** Another ticked row has the same style (the bar tracks one bottle per style; mixers just add up). */
   duplicate: boolean;
 }
 
@@ -281,7 +295,7 @@ export function readReceiptForm(form: FormLike): { saves: BottleSave[]; problems
     if (form.get(`row-${i}-add`) !== "on") continue;
     const id = knownId(form.get(`row-${i}-catalogId`));
     const size = parseSize(form.get(`row-${i}-sizeMl`));
-    const duplicate = !!id && firstRowOf.has(id);
+    const duplicate = !!id && !isMixer(id) && firstRowOf.has(id);
     if (!id || !size || duplicate) {
       problems.push({ row: i, style: !id, size: !size, duplicate });
       continue;

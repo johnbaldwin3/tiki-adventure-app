@@ -8,6 +8,19 @@ export function getIngredient(id: string): Ingredient | undefined {
   return BY_ID.get(id);
 }
 
+/** Liquids outside the juice and mixer families that are bought and used the same way. */
+const MIXERS_ELSEWHERE = new Set(["cream-of-coconut", "milk", "cream"]);
+
+/**
+ * Juices, sodas and other mixers: we keep one running total of how much we
+ * have, whatever it came in (a big bottle, a 24-pack of cans), instead of
+ * an open bottle with sealed spares behind it.
+ */
+export function isMixer(id: string): boolean {
+  const family = BY_ID.get(id)?.family;
+  return family === "Juices & purées" || family === "Mixers" || MIXERS_ELSEWHERE.has(id);
+}
+
 export interface ResolvedIngredient {
   ingredient: Ingredient;
   /** The recipe marks this line "(optional)". */

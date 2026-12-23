@@ -260,8 +260,10 @@ test("bottle levels, 'We made this' counting down (and undo), and running-low al
   await expect(row("Navy rum").getByRole("status")).toBeFocused();
   await expect(row("Navy rum")).toContainText("about 350 ml (11 3/4 fl oz) left");
 
-  await row("Pineapple juice").getByLabel("Bottle size").selectOption("1000");
-  await row("Pineapple juice").getByRole("button", { name: "Full", exact: true }).click();
+  // A mixer is one total, typed in ounces or ml.
+  await row("Pineapple juice").getByLabel("How much we have: unit").selectOption("ml");
+  await row("Pineapple juice").getByLabel(/^How much we have \(blank/).fill("1000");
+  await row("Pineapple juice").getByRole("button", { name: "Save Pineapple juice" }).click();
   await expect(row("Pineapple juice")).toContainText("about 1000 ml");
   await expect(row("Cream of coconut")).toContainText("Not tracked");
   await expect(page).toHaveTitle(/Equal Parts/);
@@ -406,7 +408,7 @@ test("scan a bottle (style, size, level) and a receipt into our bar", async ({ p
   const already = page.getByRole("group", { name: /We already have this: Pusser's Gunpowder Proof \(about 420 ml/ });
   await expect(already.getByRole("radio", { name: /Add as a spare/ })).toBeChecked();
   await expect(already.getByRole("radio", { name: /Replace the one we have/ })).not.toBeChecked();
-  await expect(page.getByText("Bought 2: all of them are counted, the extras as spares.")).toBeVisible();
+  await expect(page.getByText("Bought 2: all of them are counted.")).toBeVisible();
   await axe();
   // Coco López has no size on the receipt: it must be fixed or unticked.
   await page.getByRole("button", { name: "Add ticked items to our bar" }).click();
@@ -805,6 +807,74 @@ test("bought it in another size: its own barcode, its own size when opened, and 
   await page.getByLabel("Or type the number under the bars").fill("5901234123457");
   await page.getByRole("button", { name: "Look up" }).click();
   await expect(page.getByLabel("Bottle size")).toHaveValue("1000");
+});
+
+test("mixers: every purchase adds to one total, in ounces or ml; and sizes can be typed", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet and shopping list");
+  const axe = async () => {
+    await expect(page).toHaveTitle(/Equal Parts/);
+    const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(r.violations).toEqual([]);
+  };
+  const add = page.getByRole("button", { name: "Add to our bar: Pineapple juice" });
+
+  // Not in our bar yet: bought from the shopping list as a 24-pack; a double submit counts once.
+  await signIn(page, JOHN, "/ingredients/pineapple-juice");
+  await page.getByRole("button", { name: "Add to shopping list", exact: true }).click();
+  await expect(page.getByRole("status")).toBeVisible();
+  await page.goto("/shopping");
+  await page.locator("summary", { hasText: "Bought it" }).click();
+  await page.getByLabel("How many (cans, cartons, bottles)?").fill("24");
+  await page.getByLabel("What size is each?").selectOption({ label: "8 oz" });
+  await expect(page.getByText("Adds 192 fl oz (5688 ml) to what we have.")).toBeVisible();
+  await axe();
+  await page.locator("details form").evaluate((f: HTMLFormElement) => {
+    f.requestSubmit();
+    f.requestSubmit();
+  });
+  await expect(page.getByText(/The list is empty/)).toBeVisible();
+  await page.goto("/cabinet");
+  const shelf = page.locator("#shelf-pineapple-juice");
+  await expect(shelf).toContainText("about 192 fl oz (5690 ml) left");
+  await expect(shelf).not.toContainText("spare");
+
+  // A big carton next: added on top, no spares.
+  await shelf.locator("summary").click();
+  await shelf.getByLabel("What size is each?").selectOption({ label: "46 oz" });
+  await add.click();
+  await expect(shelf.getByRole("status")).toContainText("Added 1 × 46 oz of Pineapple juice. Now about 238 fl oz (7050 ml) left.");
+
+  // Typed in as another bottle: adds up too.
+  await page.goto("/cabinet/scan?type=1");
+  await page.getByLabel("Style in our catalog").selectOption("pineapple-juice");
+  await expect(page.getByRole("radio", { name: "Add to what we have" })).toBeChecked();
+  await page.getByLabel(/^How many/).fill("2");
+  await page.getByLabel("Bottle size").selectOption("1000");
+  await axe();
+  await page.getByRole("button", { name: "Add to our bar" }).click();
+  await expect(page).toHaveURL(/levels=saved&id=pineapple-juice/);
+  const row = page.locator("#level-pineapple-juice");
+  await expect(row).toContainText("about 9050 ml");
+
+  // The total can be corrected, and low goes by the total.
+  await page.goto("/cabinet/bottle/pineapple-juice");
+  await expect(page.getByLabel(/Spare bottles/)).toHaveCount(0);
+  await page.getByLabel("How much we have in all: unit").selectOption("oz");
+  await page.getByLabel(/^How much we have in all \(blank/).fill("6");
+  await axe();
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page.getByRole("region", { name: /Running low/ })).toContainText("Pineapple juice");
+
+  // A size that isn't listed can be typed, and is remembered for that bottle.
+  await page.goto("/cabinet/scan?type=1");
+  await page.getByLabel("Style in our catalog").selectOption("orange-bitters");
+  await page.getByLabel("Bottle size").selectOption("Other size…");
+  await page.getByLabel("Other size: amount").fill("3");
+  await axe();
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/levels=saved&id=orange-bitters/);
+  await expect(page.locator("#level-orange-bitters")).toContainText("about 3 fl oz (90 ml) left");
+  await expect(page.locator("#level-orange-bitters").getByLabel("Bottle size").locator("option:checked")).toHaveText("3 oz");
 });
 
 test("edit one bottle (style, name, size, level), remove it, and clear the whole bar", async ({ page }, testInfo) => {
