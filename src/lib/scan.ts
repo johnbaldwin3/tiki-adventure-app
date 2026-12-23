@@ -1,4 +1,5 @@
 import { INGREDIENTS } from "@/data/ingredients";
+import { cleanAlso } from "./also-styles";
 import { normalizeBottle } from "./cabinet";
 import { getIngredient } from "./ingredients";
 import { MAX_SPARES, parseSize, SIZE_CHOICES, sizeOz, spareSizesOf, type BottleLevel } from "./inventory";
@@ -186,6 +187,8 @@ export interface BottleSave {
   mode: "spare" | "replace";
   /** Bottles of it (a receipt line can be ×2): the first is the one saved, the rest are spares. */
   count: number;
+  /** Other styles it counts as; left out (receipts), a bottle we have keeps its own. */
+  also?: string[];
 }
 
 const readMode = (raw: unknown): BottleSave["mode"] => (raw === "spare" ? "spare" : "replace");
@@ -202,6 +205,7 @@ export interface CabinetUpsert {
   remaining_ml: number;
   spares: number;
   spare_sizes: (number | null)[];
+  also_styles?: string[];
 }
 
 /**
@@ -234,6 +238,7 @@ export function planBottleSaves(
       remaining_ml: s.remainingMl,
       spares: spareSizes.length,
       spare_sizes: spareSizes,
+      ...(s.also ? { also_styles: s.also } : {}),
     });
   }
   return { upserts, spareAdds };
@@ -255,6 +260,7 @@ export function readBottleForm(form: FormLike): BottleSave | null {
     remainingMl: Math.round(size * (pct / 100) * 10) / 10,
     mode: readMode(form.get("mode")),
     count: 1,
+    also: cleanAlso(form.getAll("also"), id),
   };
 }
 

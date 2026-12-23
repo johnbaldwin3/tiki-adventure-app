@@ -331,7 +331,7 @@ const tables = { cocktails, tasters, tastings };
 // tasters, and the owner column must be the signed-in taster -- mirroring
 // RLS. Upserts honour Prefer: resolution=ignore-duplicates like PostgREST.
 const shared = {
-  cabinet_items: { rows: new Map(), owner: "updated_by", columns: ["bottle", "size_ml", "remaining_ml", "spares", "spare_sizes", "rum_category", "rum_category_basis"], defaults: { spares: 0, spare_sizes: [] } },
+  cabinet_items: { rows: new Map(), owner: "updated_by", columns: ["bottle", "size_ml", "remaining_ml", "spares", "spare_sizes", "also_styles", "rum_category", "rum_category_basis"], defaults: { spares: 0, spare_sizes: [], also_styles: [] } },
   shopping_items: { rows: new Map(), owner: "added_by", columns: [] },
 };
 
@@ -484,6 +484,39 @@ function handleBarcodes(req, res, url) {
   return true;
 }
 
+// Members' own bottle styles (migration 0026): every member reads them all;
+// an insert must name the writer, and ids and names (case-insensitive) are unique.
+const customStyles = new Map();
+function handleCustomStyles(req, res, url) {
+  if (url.pathname !== "/rest/v1/custom_styles") return false;
+  const email = bearerEmail(req);
+  const taster = email ? accounts.get(email) : null;
+  if (req.method === "GET") {
+    const ilike = (url.searchParams.get("name") ?? "").replace(/^ilike\./, "").toLowerCase();
+    const rows = taster ? [...customStyles.values()].filter((r) => !ilike || r.name.toLowerCase() === ilike) : [];
+    sendJson(res, 200, rows.map((r) => project(r, url.searchParams.get("select"))));
+    return true;
+  }
+  if (req.method === "POST") {
+    readBody(req).then((body) => {
+      const rows = [body].flat();
+      if (!taster || rows.some((r) => r.created_by !== taster)) {
+        return sendJson(res, 403, { code: "42501", message: 'new row violates row-level security policy for table "custom_styles"' });
+      }
+      const names = new Set([...customStyles.values()].map((r) => r.name.toLowerCase()));
+      if (rows.some((r) => customStyles.has(r.id) || names.has(String(r.name).toLowerCase()))) {
+        return sendJson(res, 409, { code: "23505", message: "duplicate key value violates unique constraint" });
+      }
+      for (const r of rows) customStyles.set(r.id, { id: r.id, name: r.name, family: r.family, created_by: r.created_by });
+      res.writeHead(201);
+      res.end();
+    });
+    return true;
+  }
+  sendJson(res, 405, { message: "mock-supabase: unsupported custom_styles method" });
+  return true;
+}
+
 // "Database down" switch for e2e/db-down.spec.ts (POST /__mock/db-down with
 // {"down": true|false}). While on, every PostgREST request returns 500; auth
 // keeps working. That spec runs in its own Playwright project after the others.
@@ -632,6 +665,7 @@ const server = http.createServer((req, res) => {
   if (handleCollectionMocks(req, res, url, match?.[1])) return;
   if (handlePours(req, res, url)) return;
   if (handleBarcodes(req, res, url)) return;
+  if (handleCustomStyles(req, res, url)) return;
   // member_directory() (migration 0021): everyone, with how they relate to
   // the viewer. The seeded four count as members; anyone who joined by
   // invite counts once they've signed in.

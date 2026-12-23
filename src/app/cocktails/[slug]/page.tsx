@@ -9,8 +9,9 @@ import { displayAmount, parseServings, parseUnitMode, UNITS_COOKIE } from "@/lib
 import type { CocktailDetail, TasterEntry } from "@/lib/cocktails";
 import { fetchCocktailBySlug, fetchCocktailRecords } from "@/lib/cocktails-data";
 import { getSignedInUser } from "@/lib/auth/current-taster";
-import { drinkAvailability } from "@/lib/cabinet";
-import { fetchBar, fetchCabinet, fetchPour, fetchShoppingList } from "@/lib/cabinet-data";
+import { drinkAvailability, requiredIngredientIds } from "@/lib/cabinet";
+import { bottleFor, pourFromBar, stylesOnHand } from "@/lib/also-styles";
+import { fetchBar, fetchPour, fetchShoppingList } from "@/lib/cabinet-data";
 import { MadeThis } from "@/components/made-this";
 import { CollectionsPanel } from "@/components/collections-panel";
 import { StylePanel } from "@/components/style-panel";
@@ -258,11 +259,6 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
     return null;
   });
   const pourPromise = typeof sp.made === "string" && /^[0-9a-f-]{36}$/i.test(sp.made) ? fetchPour(sp.made, cocktail.id) : Promise.resolve(null);
-  const cabinetPromise = fetchCabinet().catch((err) => {
-    unstable_rethrow(err);
-    console.error("recipe card: failed to load cabinet", err);
-    return null;
-  });
   const listPromise = fetchShoppingList().catch((err) => {
     unstable_rethrow(err);
     console.error("recipe card: failed to load shopping list", err);
@@ -282,10 +278,9 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
     console.error("recipe card: failed to load our versions", err);
     return {};
   });
-  const [records, user, cabinet, list, bar, pour, cols, styleFixes, versions] = await Promise.all([
+  const [records, user, list, bar, pour, cols, styleFixes, versions] = await Promise.all([
     recordsPromise,
     userPromise,
-    cabinetPromise,
     listPromise,
     barPromise,
     pourPromise,
@@ -307,7 +302,7 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
   // The tiki look for tiki drinks (and when collections couldn't load, for Difford's tiki list).
   const tikiLook = cols ? cols.mine.some((c) => c.slug === TIKI_SLUG) : cocktail.source === "diffords";
   // Only for signed-in tasters (RLS); null otherwise.
-  const availability = cabinet
+  const availability = bar
     ? drinkAvailability(
         {
           ...cocktail,
@@ -315,10 +310,17 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
           ingredientTexts: lines.map((i) => i.ingredient),
           ingredientIds: lines.map((i) => i.catalogId),
         },
-        new Set(cabinet.keys())
+        stylesOnHand(bar.cabinet.keys(), bar.also)
       )
     : null;
   const missing = availability?.missing ?? null;
+  // Styles we don't have a bottle of, but another bottle counts as.
+  const standIns = bar
+    ? [...requiredIngredientIds(lines.map((i) => i.ingredient), lines.map((i) => i.catalogId))].flatMap((id) => {
+        const from = bar.cabinet.has(id) ? null : bottleFor(id, bar.inventory, bar.also);
+        return from ? [{ id, bottle: bar.cabinet.get(from) || (getIngredient(from)?.name ?? from) }] : [];
+      })
+    : [];
   const notListed = missing && list ? missing.filter((id) => !list.has(id)) : null;
   const missingNames = (missing ?? []).map((id) => getIngredient(id)?.name ?? id).join(", ");
   const myInitials = user?.taster?.initials ?? null;
@@ -481,6 +483,11 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
               </>
             )}
           </p>
+          {standIns.length > 0 && (
+            <p className="mt-2 text-xs text-ink-soft">
+              From our bar: {standIns.map((s) => `${s.bottle} for the ${getIngredient(s.id)?.name ?? s.id}`).join(", ")}.
+            </p>
+          )}
           {missing.length > 0 && notListed && (
             <div className="mt-2">
               {notListed.length === 0 ? (
@@ -521,7 +528,7 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
         <MadeThis
           slug={cocktail.slug}
           servings={servings}
-          lines={pourLines(lines, servings)}
+          lines={pourFromBar(pourLines(lines, servings), bar.inventory, bar.also)}
           original={showingOriginal}
           inventory={bar.inventory}
           made={typeof sp.made === "string" ? sp.made : undefined}

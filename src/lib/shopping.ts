@@ -38,7 +38,9 @@ const byTriedThenRank = <D extends CabinetDrink>(a: D, b: D) =>
 export function summarizeShopping<D extends CabinetDrink>(
   drinks: D[],
   have: Set<string>,
-  list: Iterable<string>
+  list: Iterable<string>,
+  /** What has its own bottle on the shelf; `have` can also hold styles another bottle counts as. */
+  owned: Set<string> = have
 ): ShoppingSummary<D> {
   const listed = [...new Set(list)].filter((id) => {
     const i = getIngredient(id);
@@ -66,7 +68,7 @@ export function summarizeShopping<D extends CabinetDrink>(
       ingredientId: id,
       completes: completes.get(id)!.sort(byTriedThenRank),
       usedBy: usedBy.get(id)!,
-      restock: have.has(id),
+      restock: owned.has(id),
     }))
     .sort((a, b) => b.completes.length - a.completes.length || name(a.ingredientId).localeCompare(name(b.ingredientId)));
   return { items, unlocks: unlocks.sort(byTriedThenRank) };

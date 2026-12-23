@@ -879,9 +879,24 @@ test("edit one bottle (style, name, size, level), remove it, and clear the whole
   await shelf.getByRole("link", { name: "Edit Dark / black rum" }).click();
   await expect(page.getByLabel(/Which bottle/)).toHaveValue("Pusser's Gunpowder Proof");
 
+  // Nothing in the list fits? Make a new style right there (it needs a group).
+  await page.getByText("Not in the list? Make a new style").click();
+  await page.getByLabel("New style name").fill("Smoked pineapple liqueur");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Pick a group" })).toBeVisible();
+  await page.getByLabel("New style name").fill("Smoked pineapple liqueur");
+  await page.getByLabel("Group it under").selectOption("Liqueurs");
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=custom-smoked-pineapple-liqueur$/);
+  await expect(page.getByRole("status")).toHaveText("Saved Smoked pineapple liqueur.");
+  await shelf.getByRole("link", { name: "Edit Smoked pineapple liqueur" }).click();
+  await expect(page.getByLabel(/Which bottle/)).toHaveValue("Pusser's Gunpowder Proof");
+  await expect(page.getByLabel("What it is")).toHaveValue("custom-smoked-pineapple-liqueur");
+  await expect(page.getByLabel("What it is").locator("optgroup[label='Liqueurs'] option", { hasText: "Smoked pineapple liqueur" })).toHaveCount(1);
+
   // Remove it.
   await page.getByRole("button", { name: /^Remove .* from our bar$/ }).click();
-  await expect(page).toHaveURL(/\/cabinet\?bottle=removed&id=dark-rum$/);
+  await expect(page).toHaveURL(/\/cabinet\?bottle=removed&id=custom-smoked-pineapple-liqueur$/);
   await expect(page.getByText(/^1 ingredient on the shelf/)).toBeVisible();
 
   // Clear everything, after a confirm step that can be backed out of.
@@ -895,6 +910,111 @@ test("edit one bottle (style, name, size, level), remove it, and clear the whole
   await expect(page).toHaveURL(/\/cabinet\?cleared=1$/);
   await expect(page.getByRole("status")).toContainText("Our bar is cleared.");
   await expect(page.getByText(/^0 ingredients on the shelf/)).toBeVisible();
+});
+
+test("add a bottle under a new style when nothing in the list fits", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet");
+  const row = (name: string) =>
+    page.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name: new RegExp(`^${name}`) }) });
+
+  await signIn(page, JOHN, "/cabinet/scan?type=1");
+  await page.getByLabel("Bottle", { exact: true }).fill("Nonna's walnut nocino");
+  await page.getByRole("button", { name: "Not in the list? Make a new style" }).click();
+  await expect(page.getByLabel("New style name")).toBeFocused();
+  await page.getByLabel("New style name").fill("Nocino");
+  await page.getByLabel("Group it under").selectOption("Liqueurs");
+  await page.getByLabel("Bottle size").selectOption("500");
+  const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(r.violations).toEqual([]);
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\/levels\?levels=saved&id=custom-nocino#level-custom-nocino$/);
+  await expect(row("Nocino")).toContainText("Nonna's walnut nocino");
+
+  // Typing a name we already have reuses that style instead of making a twin.
+  await page.goto("/cabinet/scan?type=1");
+  await page.getByLabel("Bottle", { exact: true }).fill("Some other nocino");
+  await page.getByRole("button", { name: "Not in the list? Make a new style" }).click();
+  await page.getByLabel("New style name").fill("  NOCINO ");
+  await page.getByLabel("Bottle size").selectOption("750");
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/id=custom-nocino#level-custom-nocino$/);
+  await expect(row("Nocino")).toContainText("Some other nocino");
+
+  // It's in the list for the next bottle, and on its own page.
+  await page.goto("/cabinet/scan?type=1");
+  await expect(page.getByLabel("Style in our catalog").locator("option", { hasText: "Nocino" })).toHaveCount(1);
+  await page.goto("/ingredients/custom-nocino");
+  await expect(page.getByRole("heading", { level: 1, name: "Nocino" })).toBeVisible();
+
+  // Tidy up for the other tests.
+  await page.goto("/cabinet/bottle/custom-nocino");
+  await page.getByRole("button", { name: /^Remove .* from our bar$/ }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=removed&id=custom-nocino$/);
+});
+
+test("a bottle that also counts as another style: added, made, edited", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet");
+  const axe = async () =>
+    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations).toEqual([]);
+
+  // Brooklyn Burro needs light gold rum, ginger syrup and pineapple juice.
+  await signIn(page, JOHN, "/cabinet/edit");
+  for (const [family, id] of [["Syrups", "ginger-syrup"], ["Juices & purées", "pineapple-juice"]] as const) {
+    await openFamily(page, family);
+    await page.locator(`#have-${id}`).check();
+  }
+  await page.getByRole("button", { name: "Save our bar" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?saved=1$/);
+  await page.goto("/cocktails/brooklyn-burro");
+  await expect(page.getByText(/^Missing from our bar/)).toContainText("Light gold rum");
+
+  // Add an aged rum that's also fine as a light gold rum.
+  await page.goto("/cabinet/scan?type=1");
+  await page.getByLabel("Bottle", { exact: true }).fill("Flor de Caña 7");
+  await page.getByLabel("Style in our catalog").selectOption("aged-caribbean-rum");
+  await page.getByLabel("Also counts as, style 1").selectOption("light-gold-rum");
+  await page.getByLabel("Also counts as, style 2").selectOption("dark-rum");
+  // Not offered twice, nor its own style.
+  await expect(page.getByLabel("Also counts as, style 3").locator('option[value="light-gold-rum"], option[value="aged-caribbean-rum"]')).toHaveCount(0);
+  await page.getByLabel("Bottle size").selectOption("750");
+  await axe();
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/id=aged-caribbean-rum#level-aged-caribbean-rum$/);
+
+  // It makes the drink, the card says so, and the drink pours from it.
+  await page.goto("/cabinet");
+  await expect(page.getByRole("list", { name: "Ready to make" })).toContainText("Brooklyn Burro");
+  const shelf = page.getByRole("region", { name: "On the shelf" });
+  await expect(shelf).toContainText("Also counts as Light gold rum, Dark / black rum");
+  await page.goto("/cocktails/brooklyn-burro");
+  await expect(page.getByText(/We can make this with what's in/)).toBeVisible();
+  await expect(page.getByText("From our bar: Flor de Caña 7 for the Light gold rum.")).toBeVisible();
+  await axe();
+  await page.getByRole("button", { name: "We made this (1 drink)" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Cheers!" })).toContainText(/Aged Caribbean rum.*−\d/);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText(/Undone/)).toBeVisible();
+  await page.goto("/ingredients/light-gold-rum");
+  await expect(page.getByRole("region", { name: "In our bar" })).toContainText("Flor de Caña 7");
+  await expect(page.getByRole("region", { name: "In our bar" })).toContainText("Also counts as this");
+
+  // Replacing it starts from what ours counts as; a spare doesn't ask.
+  await page.goto("/cabinet/scan?type=1");
+  await page.getByLabel("Style in our catalog").selectOption("aged-caribbean-rum");
+  await expect(page.getByLabel("Also counts as, style 1")).toHaveCount(0);
+  await page.getByRole("radio", { name: /Replace the one we have/ }).check();
+  await expect(page.getByLabel("Also counts as, style 1")).toHaveValue("light-gold-rum");
+
+  // Take it off again on the edit page: the drink is no longer makeable.
+  await page.goto("/cabinet/bottle/aged-caribbean-rum");
+  await expect(page.getByLabel("Also counts as, style 2")).toHaveValue("dark-rum");
+  await page.getByLabel("Also counts as, style 1").selectOption("");
+  await axe();
+  await page.getByRole("button", { name: "Save this bottle" }).click();
+  await expect(page).toHaveURL(/\/cabinet\?bottle=saved&id=aged-caribbean-rum$/);
+  await expect(shelf).toContainText("Also counts as Dark / black rum");
+  await page.goto("/cocktails/brooklyn-burro");
+  await expect(page.getByText(/^Missing from our bar/)).toContainText("Light gold rum");
 });
 
 test("pick a drink: ready first, then near-misses, with filters and a random pick", async ({ page, request }, testInfo) => {

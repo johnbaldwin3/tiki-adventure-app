@@ -1,8 +1,10 @@
 import "server-only";
 import { cache } from "react";
 import { getSignedInUser } from "./auth/current-taster";
+import { cleanAlso, stylesOnHand, type AlsoStyles } from "./also-styles";
 import { getIngredient } from "./ingredients";
 import { levelFromRow, type BottleLevel, type RecordedPourLine } from "./inventory";
+import { loadCustomStyles } from "./server/custom-styles";
 import { createSupabaseServerClient } from "./supabase-server";
 
 /** ingredient id -> exact bottle owned (or null if not specified). */
@@ -13,16 +15,18 @@ export type Inventory = Map<string, BottleLevel>;
 /**
  * The shared bar cabinet and bottle levels, read as the signed-in taster
  * (RLS: tasters only). Null when nobody (or a non-taster) is signed in. Ids
- * the catalog doesn't know are ignored. Cached per request.
+ * neither the catalog nor the members' styles know are ignored. Cached per request.
  */
-export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: Inventory } | null> => {
+export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: Inventory; also: AlsoStyles } | null> => {
   const user = await getSignedInUser();
   if (!user?.taster) return null;
+  await loadCustomStyles();
   const db = await createSupabaseServerClient();
-  const { data, error } = await db.from("cabinet_items").select("ingredient_id, bottle, size_ml, remaining_ml, spares, spare_sizes");
+  const { data, error } = await db.from("cabinet_items").select("ingredient_id, bottle, size_ml, remaining_ml, spares, spare_sizes, also_styles");
   if (error) throw new Error(`Failed to fetch cabinet: ${error.message}`);
   const cabinet: Cabinet = new Map();
   const inventory: Inventory = new Map();
+  const also: AlsoStyles = new Map();
   for (const row of (data ?? []) as {
     ingredient_id: string;
     bottle: string | null;
@@ -30,16 +34,25 @@ export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: I
     remaining_ml: number | string | null;
     spares?: number | string | null;
     spare_sizes?: unknown;
+    also_styles?: unknown;
   }[]) {
     if (!getIngredient(row.ingredient_id)) continue;
     cabinet.set(row.ingredient_id, row.bottle);
     inventory.set(row.ingredient_id, levelFromRow(row));
+    const extra = cleanAlso(row.also_styles, row.ingredient_id);
+    if (extra.length > 0) also.set(row.ingredient_id, extra);
   }
-  return { cabinet, inventory };
+  return { cabinet, inventory, also };
 });
 
 /** Just the cabinet (see fetchBar). */
 export const fetchCabinet = cache(async (): Promise<Cabinet | null> => (await fetchBar())?.cabinet ?? null);
+
+/** Every style we can pour, counting what bottles also count as: what recipes are checked against. */
+export const fetchOnHand = cache(async (): Promise<Set<string> | null> => {
+  const bar = await fetchBar();
+  return bar && stylesOnHand(bar.cabinet.keys(), bar.also);
+});
 
 export interface PourRecord {
   id: string;
@@ -81,6 +94,7 @@ export async function fetchPour(id: string, cocktailId: string): Promise<PourRec
 export const fetchShoppingList = cache(async (): Promise<Set<string> | null> => {
   const user = await getSignedInUser();
   if (!user?.taster) return null;
+  await loadCustomStyles();
   const db = await createSupabaseServerClient();
   const { data, error } = await db.from("shopping_items").select("ingredient_id");
   if (error) throw new Error(`Failed to fetch shopping list: ${error.message}`);

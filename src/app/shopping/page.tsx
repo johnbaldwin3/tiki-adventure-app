@@ -8,6 +8,7 @@ import { summarizeCabinet } from "@/lib/cabinet";
 import {
   fetchBar,
   fetchCabinet,
+  fetchOnHand,
   fetchShoppingList,
   type Cabinet,
 } from "@/lib/cabinet-data";
@@ -115,7 +116,8 @@ export default async function ShoppingPage({
     );
   }
 
-  const have = new Set(cabinet.keys());
+  // Checked against recipes: a bottle can count as more than its own style.
+  const have = (await fetchOnHand()) ?? new Set(cabinet.keys());
   const inventory = (
     await fetchBar().catch((err) => {
       unstable_rethrow(err);
@@ -124,7 +126,7 @@ export default async function ShoppingPage({
     })
   )?.inventory;
   const low = new Set([...(inventory ?? new Map()).entries()].filter(([, l]) => needsRestock(l)).map(([id]) => id));
-  const summary = summarizeShopping(records, have, list);
+  const summary = summarizeShopping(records, have, list, new Set(cabinet.keys()));
   const suggestions = summarizeCabinet(records, have)
     .buyNext.filter((b) => !list!.has(b.ingredientId))
     .slice(0, SUGGESTIONS);
@@ -191,6 +193,8 @@ export default async function ShoppingPage({
                           : ""}
                         .
                       </>
+                    ) : have.has(item.ingredientId) ? (
+                      "We have a bottle that also counts as this, so our drinks already use it."
                     ) : item.completes.length > 0 ? (
                       <>
                         With the rest of the list, completes:{" "}

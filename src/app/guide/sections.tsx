@@ -103,6 +103,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       <>Bought more of something? Tap {b("Bought it")} on the bottle, say how many and what size, then {b("Add to our bar")}. They wait as spares behind the open one.</>,
       <>A different size has its own barcode, so buying one asks for it. Sizes come in ml and in {b("ounces")}, for juices and mixers.</>,
       <>Tap {b("Edit")} next to any bottle to change what it is, its name, size or how much is left, to remove a spare added by mistake, or to remove it. {b("Clear our bar and start fresh")} empties the whole shelf.</>,
+      <>One bottle, two jobs? Pick other styles under {b("Also counts as")} when you add or edit it, and drinks that ask for any of them count as ones you can make.</>,
+      <>No style that fits (say, a ginger liqueur)? Tap {b("Not in the list? Make a new style")} when you add or edit a bottle, name it and pick its group. Everyone can use it after that.</>,
     ],
     link: { href: "/cabinet", label: "Open our bar" },
   },

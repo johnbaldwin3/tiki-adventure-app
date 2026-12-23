@@ -57,6 +57,7 @@ describe("forms", () => {
       remainingMl: 420,
       mode: "replace",
       count: 1,
+      also: [],
     });
     expect(readBottleForm(fd({ catalogId: "navy-rum", sizeMl: "700", fillPercent: "100", mode: "spare" }))?.mode).toBe("spare");
     expect(readBottleForm(fd({ catalogId: "", sizeMl: "700", fillPercent: "60" }))).toBeNull();
@@ -109,6 +110,7 @@ describe("forms", () => {
       remainingMl: 0,
       mode: "replace",
       count: 1,
+      also: [],
     });
   });
   it("warns about odd sizes (e.g. 70 for 70cl)", () => {
