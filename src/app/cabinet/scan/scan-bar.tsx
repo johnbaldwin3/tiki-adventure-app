@@ -5,7 +5,8 @@ import { startTransition, useActionState, useEffect, useRef, useState, type Form
 import { suggestBottles, type KnownBottle } from "@/lib/barcode";
 import { guessStyle } from "@/lib/bottle-guess";
 import { resizePhoto } from "@/lib/client/resize-photo";
-import { sizeLabel } from "@/lib/inventory";
+import { isMixer } from "@/lib/ingredients";
+import { MAX_MIXER_BOUGHT, sizeLabel } from "@/lib/inventory";
 import type { BottleDraft, ReceiptDraft } from "@/lib/scan";
 import {
   autofillBottle,
@@ -20,7 +21,7 @@ import {
 } from "./actions";
 import { BarcodeCamera } from "./barcode-camera";
 import { BarcodeField } from "@/components/barcode-field";
-import { SizeOptions } from "@/components/size-options";
+import { SizePicker } from "@/components/size-picker";
 
 export interface CatalogGroup {
   family: string;
@@ -52,7 +53,10 @@ function AlreadyHave({
 }) {
   const now = id ? current[id] : undefined;
   if (!now) return null;
-  const choices: { value: SaveMode; label: string }[] = [
+  const choices: { value: SaveMode; label: string }[] = isMixer(id) ? [
+    { value: "spare", label: "Add to what we have" },
+    { value: "replace", label: "Start over (this is all we have)" },
+  ] : [
     { value: "spare", label: "Add as a spare (sealed, for when ours runs out)" },
     { value: "replace", label: "Replace the one we have (this becomes the open bottle)" },
   ];
@@ -146,19 +150,16 @@ function SizeSelect({
   onChange?: (v: number | null) => void;
 }) {
   return (
-    <select
+    <SizePicker
       id={id}
       name={name}
-      value={onChange ? (value ? String(value) : "") : undefined}
-      defaultValue={onChange ? undefined : value ? String(value) : ""}
-      onChange={onChange ? (e) => onChange(e.target.value ? Number(e.target.value) : null) : undefined}
-      aria-invalid={invalid || undefined}
-      aria-describedby={invalid ? describedBy : undefined}
+      value={value}
+      onChange={onChange}
+      placeholder="Choose…"
+      invalid={invalid}
+      describedBy={describedBy}
       className={field}
-    >
-      <option value="">Choose…</option>
-      <SizeOptions also={[value]} />
-    </select>
+    />
   );
 }
 
@@ -277,6 +278,7 @@ function BottleReview({
   };
   // A bottle of something we already have, going in as a sealed spare.
   const asSpare = !!style && !!current[style] && mode === "spare";
+  const mixer = isMixer(style);
   const canAskAi = typed && product.trim().length >= 3 && ai.triedFor !== product.trim() && (!style || !size);
 
   return (
@@ -371,6 +373,14 @@ function BottleReview({
         </label>
         <SizeSelect id="sizeMl" name="sizeMl" value={size} onChange={setSize} />
       </div>
+      {mixer && (
+        <div>
+          <label htmlFor="count" className="text-sm font-semibold text-ink">
+            How many <span className="font-normal">(24 for a 24-pack)</span>
+          </label>
+          <input id="count" name="count" type="number" inputMode="numeric" min={1} max={MAX_MIXER_BOUGHT} required defaultValue={1} className={field} />
+        </div>
+      )}
       {barcode ? (
         <p className="text-xs text-ink-faint">
           Barcode {barcode} is saved with this bottle, so the next scan fills it in at once.
@@ -381,7 +391,7 @@ function BottleReview({
       {asSpare ? (
         <>
           <input type="hidden" name="fillPercent" value={100} />
-          <p className="text-xs text-ink-faint">A spare is sealed and full. Our open bottle keeps its level and name.</p>
+          <p className="text-xs text-ink-faint">{mixer ? "Counted as full, and added to the volume we have." : "A spare is sealed and full. Our open bottle keeps its level and name."}</p>
         </>
       ) : (
         <div>
@@ -412,7 +422,7 @@ function BottleReview({
         </div>
       )}
       <button type="submit" disabled={pending} className="rounded-full bg-teal-deep px-4 py-3 text-base font-bold text-white shadow-sm disabled:opacity-70">
-        {pending ? "Saving…" : asSpare ? "Add the spare to our bar" : "Save to our bar"}
+        {pending ? "Saving…" : asSpare ? (mixer ? "Add to our bar" : "Add the spare to our bar") : "Save to our bar"}
       </button>
     </form>
   );
@@ -427,7 +437,7 @@ function ReceiptReview({ draft, catalog, current }: { draft: ReceiptDraft; catal
       <Warnings warnings={draft.warnings} />
       {draft.store && <p className="text-sm text-ink-soft">From {draft.store}.</p>}
       <p className="text-xs text-ink-faint">
-        Tick what goes in our bar. Each is added as a full bottle. For something we already have, pick whether it&apos;s a spare or replaces ours.
+        Tick what goes in our bar. Each is added as a full bottle. For something we already have, pick whether it&apos;s a spare or replaces ours. Juices and mixers just add up.
       </p>
       <ol className="flex flex-col gap-3">
         {draft.items.map((item, i) => {
@@ -478,7 +488,7 @@ function ReceiptReview({ draft, catalog, current }: { draft: ReceiptDraft; catal
                 <input type="hidden" name={`row-${i}-count`} value={item.quantity} />
                 {item.quantity > 1 && (
                   <p className="mt-1 text-xs text-ink-soft">
-                    Bought {item.quantity}: all of them are counted, the extras as spares.
+                    Bought {item.quantity}: all of them are counted{isMixer(item.catalogId) ? "" : ", the extras as spares"}.
                   </p>
                 )}
                 <AlreadyHave current={current} id={item.catalogId} name={`row-${i}-mode`} />

@@ -13,7 +13,7 @@ import {
 } from "@/lib/cabinet-data";
 import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
-import { getIngredient } from "@/lib/ingredients";
+import { getIngredient, isMixer } from "@/lib/ingredients";
 import { summarizeShopping } from "@/lib/shopping";
 import { describeLeft, needsRestock } from "@/lib/inventory";
 import { totalWineSearchUrl, WINEXPRESS } from "@/lib/stores";
@@ -185,7 +185,7 @@ export default async function ShoppingPage({
                   <p className="mt-1 text-xs text-ink-soft">
                     {item.restock ? (
                       <>
-                        {low.has(item.ingredientId) ? "Restock — we're running low" : "Another bottle — we have this already"}
+                        {low.has(item.ingredientId) ? "Restock — we're running low" : isMixer(item.ingredientId) ? "More of it — we have some already" : "Another bottle — we have this already"}
                         {inventory?.get(item.ingredientId) && describeLeft(inventory.get(item.ingredientId)!)
                           ? ` (${describeLeft(inventory.get(item.ingredientId)!)})`
                           : ""}
@@ -221,7 +221,7 @@ export default async function ShoppingPage({
                     </ul>
                   )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {item.restock ? (
+                    {item.restock || isMixer(item.ingredientId) ? (
                       <BoughtIt
                         id={item.ingredientId}
                         level={inventory?.get(item.ingredientId)}

@@ -7,9 +7,10 @@ import { PageShell } from "@/components/page-shell";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { fetchBar } from "@/lib/cabinet-data";
 import { getIngredient } from "@/lib/ingredients";
-import { DEFAULT_SIZE, describeLeft, isLow, LEVEL_CHOICES, sparesOf } from "@/lib/inventory";
+import { defaultSizeFor, describeLeft, isLow, LEVEL_CHOICES, levelFor, sparesOf } from "@/lib/inventory";
 import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
-import { SizeOptions } from "@/components/size-options";
+import { SizePicker } from "@/components/size-picker";
+import { VolumeField } from "@/components/volume-field";
 import { setBottleLevel } from "../inventory-actions";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +59,7 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
           Couldn&apos;t save that. Please try again.
         </FocusMessage>
       )}
-      <p className="text-xs text-ink-faint">Pick the bottle size, then tap how full it is — that saves it.</p>
+      <p className="text-xs text-ink-faint">Pick the bottle size, then tap how full it is — that saves it. For juices and mixers, type how much we have in all.</p>
 
       <SpareStatus status={sp.spare} id={sp.id} />
       {items.length === 0 ? (
@@ -72,7 +73,7 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
       ) : (
         <ul className="flex flex-col gap-3">
           {items.map(([id, bottle]) => {
-            const level = bar!.inventory.get(id) ?? { sizeMl: null, remainingMl: null };
+            const level = bar!.inventory.get(id) ?? levelFor(id, {});
             const left = describeLeft(level);
             const headingId = `level-${id}-name`;
             return (
@@ -103,6 +104,11 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
                       Saved {name(id)}.
                     </FocusMessage>
                   )}
+                  {savedId === id && sp.levels === "amount" && (
+                    <FocusMessage role="alert" className="rounded-xl border border-coral/30 px-3 py-1.5 text-xs text-coral-deep">
+                      Nothing was saved: type how much we have as a number (or leave it blank).
+                    </FocusMessage>
+                  )}
                   {savedId === id && sp.levels === "error" && (
                     <FocusMessage role="alert" className="rounded-xl border border-coral/30 px-3 py-1.5 text-xs text-coral-deep">
                       Couldn&apos;t save that. Please try again.
@@ -112,18 +118,26 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
                     <LevelMeter level={level} />
                     {left ?? "Not tracked"}
                   </p>
+                  {level.byVolume ? (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <VolumeField id={`amount-${id}`} level={level} label="How much we have" />
+                      <button type="submit" className="min-h-10 rounded-full bg-teal-deep px-4 text-xs font-bold text-white shadow-sm">
+                        Save<span className="sr-only"> {name(id)}</span>
+                      </button>
+                    </div>
+                  ) : (
+                  <>
                   <div className="flex flex-wrap items-center gap-2">
                     <label htmlFor={`size-${id}`} className="text-xs text-ink-soft">
                       Bottle size
                     </label>
-                    <select
+                    <SizePicker
                       id={`size-${id}`}
                       name="size"
-                      defaultValue={String(level.sizeMl ?? DEFAULT_SIZE)}
+                      required
+                      value={level.sizeMl ?? defaultSizeFor(id)}
                       className="rounded-xl border border-teal bg-card px-2 py-1.5 text-sm text-ink"
-                    >
-                      <SizeOptions also={[level.sizeMl]} />
-                    </select>
+                    />
                   </div>
                   <div role="group" aria-label={`How much ${name(id)} is left`} className="flex flex-wrap gap-1.5">
                     {LEVEL_CHOICES.map((c) => (
@@ -149,6 +163,8 @@ export default async function LevelsPage({ searchParams }: PageProps<"/cabinet/l
                       </button>
                     )}
                   </div>
+                  </>
+                  )}
                 </form>
                 {sparesOf(level) > 0 && (
                   <div className="mt-2 border-t border-teal/10 pt-2">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buyMore, describeLeft, describeSpares, editSpareSizes, ozSizeMl, sizeLabel, spareSizesOf, fractionLeft, isLow, lowThresholdMl, needsRestock, openNextBottle, removeOneSpare, opensWhenBought, parseBought, parseLevel, parsePercentLeft, parseSize, parseSpares, percentLeft, pourLines, spareReady, sparesLabel, sparesOf } from "./inventory";
+import { asVolume, buyMore, defaultSizeFor, describeVolume, levelFor, parseVolume, stockFields, volumeField, describeLeft, describeSpares, editSpareSizes, ozSizeMl, sizeLabel, spareSizesOf, fractionLeft, isLow, lowThresholdMl, needsRestock, openNextBottle, removeOneSpare, opensWhenBought, parseBought, parseLevel, parsePercentLeft, parseSize, parseSpares, percentLeft, pourLines, spareReady, sparesLabel, sparesOf } from "./inventory";
 
 describe("pourLines", () => {
   const painkiller = [
@@ -226,5 +226,59 @@ describe("sizes in ounces", () => {
   it("snaps a near-miss to the ounce size", () => {
     expect(parseSize(1361)).toBe(1360);
     expect(parseSize(944.5)).toBe(946);
+  });
+});
+
+describe("mixers: one running total", () => {
+  const juice = (remainingMl: number | null, sizeMl: number | null = 237) => ({ sizeMl, remainingMl, byVolume: true });
+
+  it("buying adds the volume, in any size", () => {
+    expect(buyMore(juice(500, 1360), 24, 237)).toMatchObject({ sizeMl: 237, remainingMl: 6188, spares: 0 });
+    expect(buyMore(juice(null, null), 1, 1360)).toMatchObject({ sizeMl: 1360, remainingMl: 1360 });
+    expect(buyMore(juice(0), 2)).toMatchObject({ remainingMl: 474, spares: 0 }); // nothing to "open"
+    expect(buyMore(juice(null, null), 1)).toBeNull();
+    expect(buyMore(juice(99_900), 1)).toBeNull();
+  });
+  it("reads and saves rows, folding in spares from before", () => {
+    const old = { size_ml: "1360", remaining_ml: "500", spares: 2, spare_sizes: [237] };
+    expect(levelFor("pineapple-juice", old)).toEqual({ sizeMl: 1360, remainingMl: 2097, spares: 0, spareSizes: [], byVolume: true });
+    expect(levelFor("navy-rum", old)).toMatchObject({ remainingMl: 500, spares: 2 });
+    expect(stockFields(juice(5688))).toEqual({ size_ml: null, pack_ml: 237, remaining_ml: 5688, spares: 0, spare_sizes: [] });
+    expect(levelFor("pineapple-juice", stockFields(juice(5688)))).toMatchObject(juice(5688));
+    expect(asVolume({ sizeMl: null, remainingMl: null })).toMatchObject({ remainingMl: null });
+  });
+  it("runs low by what's left in all, not by the container", () => {
+    expect(isLow(juice(241, 3785))).toBe(false);
+    expect(isLow(juice(240, 3785))).toBe(true);
+    expect(isLow(juice(177, 177))).toBe(false); // one new 6 oz can isn't low
+    expect(isLow(juice(null))).toBe(false);
+  });
+  it("types and shows the total in ounces or ml", () => {
+    expect(describeLeft(juice(5688))).toBe("about 192 fl oz (5690 ml) left");
+    expect(describeVolume(24, 237)).toBe("192 fl oz (5688 ml)");
+    expect(volumeField(juice(5688))).toEqual({ amount: "192", unit: "oz" });
+    expect(volumeField(juice(1500, 1000))).toEqual({ amount: "1500", unit: "ml" });
+    expect(parseVolume("192", "oz", 237)).toBe(5688);
+    expect(parseVolume("10", "oz", null)).toBe(295.7);
+    expect(parseVolume(" ", "oz", 237)).toBe("untracked");
+    expect(parseVolume("lots", "oz", 237)).toBeNull();
+    expect(parseVolume("100000", "ml", 237)).toBeNull();
+    expect(parseBought("24", 48)).toBe(24);
+    expect(parseBought("24")).toBeNull();
+  });
+});
+
+describe("small and unusual sizes", () => {
+  it("bitters start at 4 oz and aren't low at half", () => {
+    expect(defaultSizeFor("orange-bitters")).toBe(118);
+    expect(defaultSizeFor("navy-rum")).toBe(750);
+    expect(isLow(levelFor("orange-bitters", { size_ml: 118, remaining_ml: 59 }))).toBe(false);
+    expect(isLow(levelFor("orange-bitters", { size_ml: 118, remaining_ml: 20 }))).toBe(true);
+  });
+  it("any whole number of ounces reads in ounces", () => {
+    expect(sizeLabel(ozSizeMl(4))).toBe("4 oz");
+    expect(sizeLabel(ozSizeMl(9))).toBe("9 oz");
+    expect(sizeLabel(330)).toBe("330 ml");
+    for (const ml of [50, 100, 200, 375, 500, 700, 750, 1000, 1750]) expect(sizeLabel(ml)).not.toContain("oz");
   });
 });
