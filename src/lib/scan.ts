@@ -1,4 +1,5 @@
 import { INGREDIENTS } from "@/data/ingredients";
+import { cleanAlso } from "./also-styles";
 import { normalizeBottle } from "./cabinet";
 import { getIngredient, isMixer } from "./ingredients";
 import { MAX_MIXER_BOUGHT, MAX_SPARES, MAX_VOLUME_ML, parseSize, SIZE_CHOICES, sizeOz, spareSizesOf, stockFields, type BottleLevel } from "./inventory";
@@ -186,6 +187,8 @@ export interface BottleSave {
   mode: "spare" | "replace";
   /** Bottles of it (a receipt line can be ×2): the first is the one saved, the rest are spares. */
   count: number;
+  /** Other styles it counts as; left out (receipts), a bottle we have keeps its own. */
+  also?: string[];
 }
 
 const readMode = (raw: unknown): BottleSave["mode"] => (raw === "spare" ? "spare" : "replace");
@@ -203,6 +206,7 @@ export interface CabinetUpsert {
   remaining_ml: number | null;
   spares: number;
   spare_sizes: (number | null)[];
+  also_styles?: string[];
 }
 
 /**
@@ -220,12 +224,12 @@ export function planBottleSaves(
 ): { upserts: CabinetUpsert[]; spareAdds: { ingredientId: string; from: number; to: number; sizes: (number | null)[] }[]; mixerAdds: { ingredientId: string; level: BottleLevel }[] } {
   const upserts: CabinetUpsert[] = [];
   const spareAdds: { ingredientId: string; from: number; to: number; sizes: (number | null)[] }[] = [];
-  const mixers = new Map<string, { isNew: boolean; bottle: string | null; level: BottleLevel }>();
+  const mixers = new Map<string, { isNew: boolean; bottle: string | null; also?: string[]; level: BottleLevel }>();
   for (const s of saves) {
     const now = have.get(s.ingredientId);
     if (isMixer(s.ingredientId)) {
       const isNew = now === undefined || s.mode === "replace";
-      const m = mixers.get(s.ingredientId) ?? { isNew, bottle: s.bottle, level: { sizeMl: null, remainingMl: isNew ? 0 : now.remainingMl } };
+      const m = mixers.get(s.ingredientId) ?? { isNew, bottle: s.bottle, also: s.also, level: { sizeMl: null, remainingMl: isNew ? 0 : now.remainingMl } };
       const total = Math.min(MAX_VOLUME_ML, (m.level.remainingMl ?? 0) + s.remainingMl * s.count);
       mixers.set(s.ingredientId, { ...m, level: { sizeMl: s.sizeMl, remainingMl: total, byVolume: true } });
       continue;
@@ -246,9 +250,10 @@ export function planBottleSaves(
       remaining_ml: s.remainingMl,
       spares: spareSizes.length,
       spare_sizes: spareSizes,
+      ...(s.also ? { also_styles: s.also } : {}),
     });
   }
-  for (const [id, m] of mixers) if (m.isNew) upserts.push({ ingredient_id: id, bottle: m.bottle, ...stockFields(m.level) });
+  for (const [id, m] of mixers) if (m.isNew) upserts.push({ ingredient_id: id, bottle: m.bottle, ...stockFields(m.level), ...(m.also ? { also_styles: m.also } : {}) });
   const mixerAdds = [...mixers].filter(([, m]) => !m.isNew).map(([ingredientId, m]) => ({ ingredientId, level: m.level }));
   return { upserts, spareAdds, mixerAdds };
 }
@@ -269,6 +274,7 @@ export function readBottleForm(form: FormLike): BottleSave | null {
     remainingMl: Math.round(size * (pct / 100) * 10) / 10,
     mode: readMode(form.get("mode")),
     count: isMixer(id) ? readCount(form.get("count")) : 1,
+    also: cleanAlso(form.getAll("also"), id),
   };
 }
 

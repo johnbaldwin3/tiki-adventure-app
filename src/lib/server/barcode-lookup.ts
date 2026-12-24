@@ -7,6 +7,7 @@ import { guessStyle, normalizeName } from "../bottle-guess";
 import { getIngredient } from "../ingredients";
 import { parseSize } from "../inventory";
 import { createSupabaseServerClient } from "../supabase-server";
+import { loadCustomStyles } from "./custom-styles";
 
 /**
  * Looks up a bottle's barcode, quickest first:
@@ -82,6 +83,7 @@ export async function lookupUpcItemDb(code: string): Promise<BarcodeHit | null> 
 
 /** A barcode someone in Equal Parts already saved (null if none, or the table isn't there yet). */
 export async function lookupOurs(code: string): Promise<BarcodeHit | null> {
+  await loadCustomStyles();
   const db = await createSupabaseServerClient();
   const { data, error } = await db.from("bottle_barcodes").select("product, ingredient_id, size_ml").eq("barcode", code).limit(1);
   if (error) {
@@ -126,6 +128,7 @@ export async function rememberBarcode(
 
 /** Bottles saved by barcode, for suggestions while typing (empty if the table isn't there yet). */
 export const fetchScannedBottles = cache(async (): Promise<{ product: string; catalogId: string; sizeMl: number | null }[]> => {
+  await loadCustomStyles();
   const db = await createSupabaseServerClient();
   const { data, error } = await db
     .from("bottle_barcodes")

@@ -4,7 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { PageShell } from "@/components/page-shell";
 import { SuggestionCard } from "@/components/suggestion-card";
 import { getSignedInUser } from "@/lib/auth/current-taster";
-import { fetchCabinet } from "@/lib/cabinet-data";
+import { fetchCabinet, fetchOnHand } from "@/lib/cabinet-data";
 import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
 import { suggestNext } from "@/lib/suggest";
@@ -45,7 +45,7 @@ export default async function NextPage() {
   const avgByName = new Map(rankCocktails(records).map((r) => [r.name, r.avgRating]));
   const suggestions = suggestNext(
     records.map((r) => ({ ...r, avgRating: avgByName.get(r.name) ?? null })),
-    { have: cabinet ? new Set(cabinet.keys()) : null, limit: SUGGESTION_COUNT }
+    { have: cabinet ? await fetchOnHand() : null, limit: SUGGESTION_COUNT }
   );
 
   return (

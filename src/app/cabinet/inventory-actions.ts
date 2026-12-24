@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { safeNextPath } from "@/lib/auth/validate";
 import { fetchCocktailBySlug } from "@/lib/cocktails-data";
@@ -9,6 +9,8 @@ import { getIngredient, isMixer } from "@/lib/ingredients";
 import type { DrinkVersions } from "@/lib/versions";
 import { fetchCocktailVersions } from "@/lib/versions-data";
 import { asVolume, buyMore, editSpareSizes, levelFor, MAX_BOUGHT, MAX_MIXER_BOUGHT, MAX_SPARES, needsRestock, openNextBottle, opensWhenBought, parseBought, parseLevel, removeOneSpare, type BottleLevel, parsePercentLeft, parseSize, parseSpares, parseVolume, pourLines, stockFields } from "@/lib/inventory";
+import { cleanAlso, pourFromBar } from "@/lib/also-styles";
+import { fetchBar } from "@/lib/cabinet-data";
 import { normalizeBottle } from "@/lib/cabinet";
 import { withParam } from "@/lib/shopping";
 import { SLUG_PATTERN } from "@/lib/slug";
@@ -17,6 +19,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { normalizeBarcode } from "@/lib/barcode";
 import { forgetBarcode, lookupOurs, rememberBarcode } from "@/lib/server/barcode-lookup";
 import { todayInEastern } from "@/lib/tasting-form";
+import { findOrCreateStyle, loadCustomStyles } from "@/lib/server/custom-styles";
 
 /**
  * Bar inventory actions: set a bottle's size and level, record "We made
@@ -70,6 +73,7 @@ async function requireTaster(next: string) {
 export async function setBottleLevel(formData: FormData): Promise<void> {
   const returnTo = safeNextPath(String(formData.get("returnTo") ?? "/cabinet/levels"));
   const id = String(formData.get("id") ?? "");
+  await loadCustomStyles();
   const back = (status: string) => {
     if (!getIngredient(id)) return withParam(returnTo, "levels", status);
     return `${withParam(withParam(returnTo, "levels", status), "id", id)}#level-${id}`;
@@ -291,16 +295,24 @@ export async function removeSpare(formData: FormData): Promise<void> {
  * bottle, its size, and how much is left (a typed percent; blank stops
  * tracking). Changing the style moves the bottle to the new style's row;
  * we track one bottle per style, so a style already on the shelf is
- * refused rather than overwritten.
+ * refused rather than overwritten. A typed new style name (when nothing
+ * in the list fits) wins over the list: it's reused if a style with that
+ * name exists, or made for everyone.
  */
 export async function saveBottle(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
+  await loadCustomStyles();
   if (!getIngredient(id)) redirect("/cabinet");
   const page = `/cabinet/bottle/${encodeURIComponent(id)}`;
   const taster = await requireTaster(page);
   if (!taster) redirect(withParam(page, "bottle", "error"));
 
-  const styleRaw = String(formData.get("style") ?? id);
+  let styleRaw = String(formData.get("style") ?? id);
+  if (String(formData.get("newStyleName") ?? "").trim()) {
+    const made = await findOrCreateStyle(formData.get("newStyleName"), formData.get("newStyleFamily"), taster.id);
+    if (!made.ok) redirect(withParam(page, "bottle", made.reason === "error" ? "error" : `style-${made.reason}`));
+    styleRaw = made.id;
+  }
   const style = getIngredient(styleRaw);
   const size = parseSize(formData.get("size"));
   // A mixer's form has its total (an amount and unit) in place of a percent and spares.
@@ -333,6 +345,7 @@ export async function saveBottle(formData: FormData): Promise<void> {
   const fields = {
     bottle: normalizeBottle(formData.get("bottle")),
     ...stockFields(after),
+    also_styles: cleanAlso(formData.getAll("also"), style.id),
     updated_by: taster.id,
   };
 
@@ -381,6 +394,7 @@ export async function saveBottle(formData: FormData): Promise<void> {
 /** Takes one bottle off the shelf (from its edit page). */
 export async function removeBottle(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
+  await loadCustomStyles();
   if (!getIngredient(id)) redirect("/cabinet");
   const page = `/cabinet/bottle/${encodeURIComponent(id)}`;
   const taster = await requireTaster(page);
@@ -443,7 +457,14 @@ export async function madeThis(formData: FormData): Promise<void> {
   const versions = recipe === "original" ? {} : await fetchCocktailVersions(cocktail.id).catch(() => ({}) as DrinkVersions);
   const made = recipe === "trial" ? versions.trial : recipe === "original" ? undefined : versions.active;
   if (recipe === "trial" && !made) redirect(withParam(card, "made", "error"));
-  const lines = pourLines(made?.ingredients ?? cocktail.ingredients, servings);
+  // Each pour comes out of the bottle we'd use: one that also counts as the style, if we don't have the style itself.
+  const bar = await fetchBar().catch((err) => {
+    unstable_rethrow(err);
+    console.error("madeThis: failed to load bar", err);
+    return null;
+  });
+  if (!bar) redirect(withParam(card, "made", "error"));
+  const lines = pourFromBar(pourLines(made?.ingredients ?? cocktail.ingredients, servings), bar.inventory, bar.also);
 
   const db = await createSupabaseServerClient();
   const { data: recorded, error } = await db.rpc("record_pour", {

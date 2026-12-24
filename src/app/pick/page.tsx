@@ -6,7 +6,7 @@ import { PickForUs } from "@/components/pick-for-us";
 import { ShoppingButton, ShoppingStatus } from "@/components/shopping-button";
 import { shortIngredientName } from "@/components/suggestion-card";
 import { getSignedInUser } from "@/lib/auth/current-taster";
-import { fetchCabinet, fetchShoppingList, type Cabinet } from "@/lib/cabinet-data";
+import { fetchCabinet, fetchOnHand, fetchShoppingList, type Cabinet } from "@/lib/cabinet-data";
 import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
 import { shortIngredientNames } from "@/lib/ingredients";
@@ -193,7 +193,7 @@ export default async function PickPage({ searchParams }: PageProps<"/pick">) {
 
   const avgByName = new Map(rankCocktails(records).map((r) => [r.name, r.avgRating]));
   const drinks: Drink[] = records.map((r) => ({ ...r, avgRating: avgByName.get(r.name) ?? null }));
-  const have = new Set(cabinet.keys());
+  const have = (await fetchOnHand()) ?? new Set(cabinet.keys());
   const groups = pickDrinks(drinks, have, { show, base });
 
   // Base-spirit chips: only bases that some drink in view (ignoring the base pick) has.
