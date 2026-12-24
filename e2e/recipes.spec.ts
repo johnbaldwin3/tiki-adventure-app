@@ -98,6 +98,48 @@ test("paste text: the helper drafts it, we review and save", async ({ page }) =>
   await expect(page.getByRole("link", { name: /Test Swizzle/ })).toBeVisible();
 });
 
+test("a recipe for two: kept as written, saved as the 1x, and fixable by editing", async ({ page }) => {
+  await signIn(page, JOHN, "/cocktails/new");
+  await page.getByText("Paste text", { exact: true }).click();
+  await page.getByLabel("Recipe text").fill("SERVES TWO\n2 oz navy rum\n1 oz pineapple\n3/4 oz lime");
+  await page.getByRole("button", { name: "Read the recipe" }).click();
+  await expect(page.getByLabel("Name")).toHaveValue("Double Swizzle");
+  const makes = page.getByLabel("This recipe makes");
+  await expect(makes).toHaveValue("2");
+  await expect(page.getByText(/Saving divides them by 2/)).toBeVisible();
+  const first = page.getByRole("group", { name: "Ingredient 1" });
+  await expect(first.getByLabel("Amount")).toHaveValue("2");
+  await expectAccessible(page);
+
+  // An amount that can't be split is asked about, and the choice survives.
+  await first.getByLabel("Amount").fill("about 2");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByText(/Write the amount as a plain number/)).toBeVisible();
+  await expect(makes).toHaveValue("2");
+  await first.getByLabel("Amount").fill("2");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+
+  // The card opens as written, for two; 1x is half.
+  await expect(page).toHaveURL(/\/cocktails\/double-swizzle\?recipe=added&serves=2$/);
+  await expect(page.getByRole("status")).toContainText("Shown for 2 drinks, as written");
+  const items = page.getByRole("region", { name: "Ingredients" }).getByRole("listitem");
+  await expect(items.nth(0)).toContainText("2 fl oz");
+  await expect(items.nth(2)).toContainText("3/4 fl oz");
+  await page.getByRole("group", { name: "Servings" }).getByRole("link", { name: "1 drink" }).click();
+  await expect(page).toHaveURL(/\/cocktails\/double-swizzle$/);
+  await expect(items.nth(0)).toContainText("1 fl oz");
+  await expect(items.nth(2)).toContainText("3/8 fl oz");
+
+  // Saved at the wrong size: edit, say how many it makes, and the 1x is worked out.
+  await page.getByRole("link", { name: "Edit or delete this recipe" }).click();
+  await expect(makes).toHaveValue("1");
+  await makes.selectOption("4");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page).toHaveURL(/\?recipe=saved&serves=4$/);
+  await page.goto("/cocktails/double-swizzle");
+  await expect(items.nth(0)).toContainText("1/4 fl oz");
+});
+
 test("link: the page is fetched (following a redirect) and read", async ({ page, request }) => {
   await signIn(page, JOHN, "/cocktails/new");
   await page.getByText("Link", { exact: true }).click();

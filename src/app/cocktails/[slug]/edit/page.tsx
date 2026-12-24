@@ -75,6 +75,7 @@ export default async function EditRecipePage({
     sourceUrl: cocktail.sourceUrl ?? "",
     sourceNote: cocktail.sourceNote ?? "",
     isGuess: cocktail.isGuess,
+    makes: 1,
     isOriginal: cocktail.isOriginal,
     collections: cols?.mine.map((c) => c.id) ?? [],
   };

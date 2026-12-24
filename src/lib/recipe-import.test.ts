@@ -49,6 +49,16 @@ describe("draftFromModel", () => {
     expect(draftFromModel(null)).toBeNull();
   });
 
+  it("keeps a bigger recipe as written, with how many it makes", () => {
+    expect(draftFromModel(good)!.draft.makes).toBe(1);
+    const two = draftFromModel({ ...good, servings: 2 })!.draft;
+    expect(two.makes).toBe(2);
+    expect(two.ingredients[0].amount).toBe("2");
+    const crowd = draftFromModel({ ...good, servings: 80 })!;
+    expect(crowd.draft.makes).toBe(1);
+    expect(crowd.warnings[0]).toContain("80 drinks");
+  });
+
   it("caps long fields", () => {
     const r = draftFromModel({ ...good, name: "x".repeat(500), ingredients: Array(50).fill(good.ingredients[0]) })!;
     expect(r.draft.name).toHaveLength(80);

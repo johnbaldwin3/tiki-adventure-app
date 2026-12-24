@@ -1,4 +1,5 @@
 import { INGREDIENTS } from "@/data/ingredients";
+import { cleanMakes, MAX_MAKES } from "./amounts";
 import { cleanCatalogId, LIMITS, type RecipeDraft } from "./recipe-form";
 
 /**
@@ -14,7 +15,7 @@ export type ImportKind = "text" | "photo" | "link" | "menu";
 export const RECIPE_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["found", "name", "primarySpirits", "glass", "garnish", "method", "ingredients", "sourceNote", "warnings"],
+  required: ["found", "name", "primarySpirits", "glass", "garnish", "method", "servings", "ingredients", "sourceNote", "warnings"],
   properties: {
     found: { type: "boolean", description: "false if the input doesn't contain a cocktail recipe" },
     name: { type: "string" },
@@ -22,6 +23,7 @@ export const RECIPE_JSON_SCHEMA = {
     glass: { type: "string" },
     garnish: { type: "string" },
     method: { type: "string" },
+    servings: { type: "number", description: "how many drinks the amounts as written make; 1 if not stated" },
     ingredients: {
       type: "array",
       items: {
@@ -51,6 +53,7 @@ export const SYSTEM_PROMPT = `You extract ONE cocktail recipe for a private tast
 Rules:
 - Copy ingredient names, amounts and units exactly as the source gives them. Never invent, guess or "fix" an amount, ingredient, glass or garnish. If something isn't stated, use an empty string.
 - Amounts: keep the source's numbers and units (e.g. amount "1 1/2", unit "fl oz"; amount "2", unit "dash"; amount "", unit "" for "Top with soda"). Don't convert units.
+- servings: how many drinks the recipe says it makes ("Serves 2", "Makes 4 cocktails", "For two", a 2x column). Keep the amounts exactly as written for that many: never divide or multiply them yourself, the app does that. For a range ("serves 4-6") use the lower number and say so in warnings. If one recipe lists amounts for several sizes, use the smallest. If it isn't stated, use 1, and if the amounts look like too much for one drink, say so in warnings.
 - Keep ingredient order. Mark optional ingredients by ending the ingredient text with " (optional)".
 - catalogId: pick the catalog id that is clearly the same style of ingredient; if none fits clearly, use "".
 - method: summarise the steps briefly IN YOUR OWN WORDS (1-3 short sentences); don't copy the source's wording.
@@ -116,6 +119,10 @@ export function draftFromModel(raw: unknown, sourceUrl = ""): ImportResult | nul
     ? r.primarySpirits.map((s) => str(s, LIMITS.spirit)).filter(Boolean).slice(0, LIMITS.spirits)
     : [];
   const warnings = Array.isArray(r.warnings) ? r.warnings.map((w) => str(w, 300)).filter(Boolean).slice(0, 10) : [];
+  const makes = cleanMakes(r.servings) ?? 1;
+  if (typeof r.servings === "number" && r.servings > MAX_MAKES) {
+    warnings.unshift(`It says it makes ${Math.round(r.servings)} drinks, more than the ${MAX_MAKES} we can split. Check the amounts.`);
+  }
   const method =
     typeof r.method === "string" ? Array.from(r.method.trim()).slice(0, LIMITS.method).join("").trim() : "";
 
@@ -126,6 +133,7 @@ export function draftFromModel(raw: unknown, sourceUrl = ""): ImportResult | nul
       glass: str(r.glass, LIMITS.glass),
       garnish: str(r.garnish, LIMITS.garnish),
       method,
+      makes,
       ingredients,
       sourceUrl,
       sourceNote: str(r.sourceNote, LIMITS.sourceNote),
@@ -159,6 +167,7 @@ export function recipeJsonLd(html: string): string | null {
           return JSON.stringify(
             {
               name: pick("name"),
+              recipeYield: pick("recipeYield"),
               recipeIngredient: pick("recipeIngredient"),
               recipeInstructions: pick("recipeInstructions"),
               description: pick("description"),
@@ -219,6 +228,7 @@ How:
 - Use exactly the ingredients the menu lists (in a sensible pour order); only add something unlisted if the drink can't work without it (e.g. a sweetener for a sour), and then say so in warnings.
 - Choose amounts from the proportions of similar drinks in the recipe library provided (the user's own verified recipes, in fl oz) and from classic structures (sours ~2:3/4:3/4, tiki punches, swizzles, etc.). If web search is available, look for the venue's or a published recipe for this exact drink and prefer it when found (mention it in reasoning).
 - Use fl oz for liquids (fractions like 1/2, 3/4, 1 1/2), dashes/drops for bitters.
+- Amounts are for ONE drink; servings: 1.
 - method: brief, in your own words. glass/garnish: from the menu if given, else a sensible choice noted in warnings.
 - reasoning: 2-4 plain sentences on how you got the amounts. basedOn: the library recipe names you leaned on (exact names), or [].
 - catalogId: the catalog id that clearly matches each ingredient's style, else "".
@@ -275,6 +285,7 @@ export function draftFromMenu(
   return {
     draft: {
       ...base.draft,
+      makes: 1,
       sourceNote: (place ? `the menu at ${place}` : "a menu description").slice(0, LIMITS.sourceNote),
       // Never a web citation: search results aren't the recipe we saved (the taster can paste one if it is).
       sourceUrl: "",

@@ -197,7 +197,8 @@ export function createRecipeMocks({ cocktails, tastings, tasters, accounts, bear
       } else if (/NO RECIPE HERE/.test(text)) {
         answer = { found: false, name: "", primarySpirits: [], glass: "", garnish: "", method: "", ingredients: [], sourceNote: "", warnings: [] };
       } else {
-        const name = hasImage ? "Photo Punch" : /Link Swizzle/.test(text) ? "Link Swizzle" : "Test Swizzle";
+        const forTwo = /SERVES TWO/.test(text);
+        const name = forTwo ? "Double Swizzle" : hasImage ? "Photo Punch" : /Link Swizzle/.test(text) ? "Link Swizzle" : "Test Swizzle";
         answer = {
           found: true,
           name,
@@ -205,6 +206,7 @@ export function createRecipeMocks({ cocktails, tastings, tasters, accounts, bear
           glass: "Tiki mug",
           garnish: "Mint sprig",
           method: "Shake with ice and strain over crushed ice.",
+          servings: forTwo ? 2 : 1,
           ingredients: [
             { amount: "2", unit: "fl oz", ingredient: "Navy rum", catalogId: "navy-rum" },
             { amount: "1", unit: "fl oz", ingredient: "Pineapple juice", catalogId: "pineapple-juice" },
@@ -220,7 +222,7 @@ export function createRecipeMocks({ cocktails, tastings, tasters, accounts, bear
   }
 
   const RECIPE_PAGE = `<!doctype html><html><head><title>Link Swizzle</title>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Link Swizzle","recipeIngredient":["2 oz navy rum","1 oz pineapple juice"]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Link Swizzle","recipeYield":"1 cocktail","recipeIngredient":["2 oz navy rum","1 oz pineapple juice"]}</script>
 <script>var tracking = 1;</script></head><body><nav>Menu</nav><h1>Link Swizzle</h1><p>Shake &amp; strain.</p></body></html>`;
 
   /** Returns true if it handled the request. */

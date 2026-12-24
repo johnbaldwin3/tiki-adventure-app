@@ -94,7 +94,7 @@ function isCounted(unit: string): boolean {
   return COUNTED.test(unit.trim());
 }
 
-const DENOMINATORS = [2, 3, 4, 6, 8, 12, 24];
+const DENOMINATORS = [2, 3, 4, 6, 8, 12, 16, 24];
 
 /** 1.5 -> "1 1/2", 0.1667 -> "1/6", 2 -> "2"; odd values get up to 2 decimals. */
 export function formatFraction(n: number): string {
@@ -128,6 +128,45 @@ export function formatMl(ml: number): string {
 /** Metric amounts keep decimals ("7.5 ml"); others use fractions ("1 1/2 fl oz"). */
 function formatFor(unit: string, n: number): string {
   return /^(ml|cl|l|millilit|centilit|lit)/i.test(unit.trim()) ? formatMl(n) : formatFraction(n);
+}
+
+/** Most drinks one recipe can say it makes (a punch bowl). */
+export const MAX_MAKES = 50;
+
+/** A whole number of drinks from 1 to MAX_MAKES; null for anything else. */
+export function cleanMakes(value: unknown): number | null {
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= MAX_MAKES ? n : null;
+}
+
+/** An exact fraction ("3/16", "5/28"), so multiplying back up gives the recipe's own amount. */
+function exactFraction(n: number): string {
+  const whole = Math.floor(n + 1e-9);
+  const frac = n - whole;
+  if (frac < 1e-6) return String(whole);
+  for (let den = 2; den <= 24 * MAX_MAKES; den++) {
+    const num = Math.round(frac * den);
+    if (num > 0 && num < den && Math.abs(num / den - frac) < 1e-9) return `${whole > 0 ? `${whole} ` : ""}${num}/${den}`;
+  }
+  return String(Number(n.toFixed(4)));
+}
+
+/**
+ * One drink's share of a line from a recipe that makes `makes` drinks:
+ * "1 1/2 fl oz" for 2 -> "3/4 fl oz". Wording without a number ("Top up") is
+ * left alone. Null when there's a number we can't read ("about 2"), so the
+ * caller can ask instead of saving the whole batch as one drink.
+ */
+export function perDrink(amount: string, unit: string, makes: number): { amount: string; unit: string } | null {
+  if (makes === 1) return { amount, unit };
+  const parsed = parseAmount(amount);
+  if (parsed.kind === "text") return /[\d½⅓⅔¼¾⅕⅙⅛⅜⅝⅞]/.test(amount) ? null : { amount, unit };
+  const values = (parsed.kind === "number" ? [parsed.value] : [parsed.low, parsed.high]).map((n) => n / makes);
+  const metric = /^(ml|cl|l|millilit|centilit|lit)/i.test(unit.trim());
+  return {
+    amount: values.map((n) => (metric ? String(Number(n.toFixed(3))) : exactFraction(n))).join("–"),
+    unit: countNoun(unit, values[values.length - 1]),
+  };
 }
 
 export interface DisplayAmount {
@@ -189,6 +228,7 @@ const PLURALS: [string, string][] = [
   ["slice", "slices"],
   ["twist", "twists"],
   ["cup", "cups"],
+  ["ounce", "ounces"],
   ["tablespoon", "tablespoons"],
   ["teaspoon", "teaspoons"],
   ["piece", "pieces"],

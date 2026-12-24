@@ -151,6 +151,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     tips: [
       <>{b("Add a recipe")} on the home page. Snap a photo of a book page, paste a link or text, and the helper fills in the form.</>,
       <>Saw something good at a bar? {b("From a menu")}: type the ingredients and it works out likely amounts. Those recipes carry a {b("Best guess")} badge until you&apos;ve made and tweaked them.</>,
+      <>Recipe serves two or more? Keep the amounts as written and check {b("This recipe makes")}: the app works out the single drink. Added one at the wrong size? Edit it and pick the right number.</>,
       <>Nothing is saved until you check it and tap save. The helper can get things wrong, so give it a quick look.</>,
     ],
   },
