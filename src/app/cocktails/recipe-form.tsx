@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { fieldClass } from "@/components/form-field";
+import { MAX_MAKES } from "@/lib/amounts";
 import { LIMITS, type RecipeDraft, type RecipeLine } from "@/lib/recipe-form";
 import { saveRecipe, type SaveState } from "./recipe-actions";
 
@@ -70,11 +71,13 @@ export function RecipeForm({
       (l: RecipeLine, i: number) => ({ ...l, key: `${gen}-${i}` })
     );
   const [lines, setLines] = useState(() => startLines(state.submission));
+  const [makes, setMakes] = useState(d.makes);
   // After a failed save, show exactly the rows that were submitted.
   const [linesFor, setLinesFor] = useState(state.submission);
   if (linesFor !== state.submission) {
     setLinesFor(state.submission);
     setLines(startLines(state.submission));
+    setMakes(d.makes);
   }
 
   // After a failed save the form re-mounts with the echoed values (key
@@ -118,7 +121,7 @@ export function RecipeForm({
           className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm"
         >
           {e.form ??
-            [e.name, e.ingredients, e.lines && "Some ingredients need a name.", e.sourceUrl].filter(Boolean).join(" ")}
+            [e.name, e.ingredients, e.lines && "Some ingredients need fixing.", e.sourceUrl].filter(Boolean).join(" ")}
         </p>
       )}
 
@@ -137,6 +140,31 @@ export function RecipeForm({
           className={`mt-1 ${fieldClass} ${invalid("name")}`}
         />
         <Err id="name-error" message={e.name} />
+      </div>
+
+      <div className="rounded-2xl bg-card p-3 shadow-sm">
+        <label htmlFor="makes" className="text-sm font-semibold text-ink">
+          This recipe makes
+        </label>
+        <select
+          id="makes"
+          name="makes"
+          value={makes}
+          onChange={(ev) => setMakes(Number(ev.target.value))}
+          aria-describedby="makes-hint"
+          className={`mt-1 ${fieldClass} border-teal`}
+        >
+          {Array.from({ length: MAX_MAKES }, (_, i) => i + 1).map((n) => (
+            <option key={n} value={n}>
+              {n} {n === 1 ? "drink" : "drinks"}
+            </option>
+          ))}
+        </select>
+        <p id="makes-hint" className="mt-1 text-xs text-ink-soft">
+          {makes === 1
+            ? "If the recipe serves more than one, pick how many and leave the amounts as written."
+            : `Leave the amounts below as written, for ${makes} drinks. Saving divides them by ${makes} to get the 1× recipe.`}
+        </p>
       </div>
 
       <fieldset className="flex flex-col gap-3" aria-describedby={e.ingredients ? "ingredients-error" : undefined}>

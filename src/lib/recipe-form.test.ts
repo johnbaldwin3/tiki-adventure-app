@@ -57,6 +57,21 @@ describe("validateRecipe", () => {
   });
 });
 
+describe("recipes that make more than one", () => {
+  const line = { amount: "3", unit: "oz", ingredient: "Rum", catalogId: "" };
+  const two = { ...emptyDraft(), name: "Test", makes: 2, ingredients: [line] };
+  it("saves the amounts for one drink", () => {
+    expect(readRecipeForm(fd({ makes: "2" })).makes).toBe(2);
+    expect(readRecipeForm(fd({})).makes).toBe(1);
+    expect(toCocktailRow(two).ingredients).toEqual([{ amount: "1 1/2", unit: "oz", ingredient: "Rum" }]);
+  });
+  it("asks about an amount it can't split", () => {
+    const odd = { ...two, ingredients: [{ ...line, amount: "about 3" }] };
+    expect(validateRecipe(odd).lines?.[0]).toContain("plain number");
+    expect(validateRecipe({ ...odd, makes: 1 })).toEqual({});
+  });
+});
+
 describe("safeHttpUrl", () => {
   it.each([
     ["https://example.com/a?b=1", "https://example.com/a?b=1"],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import seed from "../../seed-data/cocktails.json";
-import { displayAmount, formatFraction, formatMl, mlPerUnit, parseAmount, parseNumber, parseServings, parseUnitMode } from "./amounts";
+import { displayAmount, formatFraction, formatMl, mlPerUnit, cleanMakes, parseAmount, parseNumber, parseServings, parseUnitMode, perDrink } from "./amounts";
 
 describe("parseNumber", () => {
   it.each([
@@ -118,6 +118,36 @@ describe("displayAmount", () => {
     expect(displayAmount("Top up", "", 3, "ml")).toEqual({ amount: "Top up", unit: "", note: null, converted: false });
     expect(displayAmount("", "", 2, "oz")).toEqual({ amount: "", unit: "", note: null, converted: false });
     expect(displayAmount("about 2", "fl oz", 2, "ml").note).toBe("(×2)");
+  });
+});
+
+describe("perDrink", () => {
+  it.each([
+    ["2", "oz", 2, "1", "oz"],
+    ["2 1/2", "oz", 2, "1 1/4", "oz"],
+    ["3/4", "fl oz", 4, "3/16", "fl oz"],
+    ["2", "ounces", 2, "1", "ounce"],
+    ["1", "", 2, "1/2", ""],
+    ["3", "dashes", 2, "1 1/2", "dashes"],
+    ["45", "ml", 2, "22.5", "ml"],
+    ["50", "ml", 3, "16.667", "ml"],
+    ["2-3", "oz", 2, "1–1 1/2", "oz"],
+    ["Top up", "", 2, "Top up", ""],
+    ["", "", 2, "", ""],
+    ["about 2", "oz", 1, "about 2", "oz"],
+  ])("%s %s for %i -> %s %s", (a, u, n, amount, unit) => expect(perDrink(a, u, n)).toEqual({ amount, unit }));
+  it("refuses a number it can't read", () => expect(perDrink("about 2", "oz", 2)).toBeNull());
+  it("scales back up to the amount as written, for every count", () => {
+    for (let n = 2; n <= 12; n++) {
+      for (const [a, u] of [["3/4", "oz"], ["1 1/2", "oz"], ["7/8", "oz"], ["2", "oz"], ["5/12", "fl oz"], ["50", "ml"], ["22.5", "ml"], ["3", "dashes"]]) {
+        const one = perDrink(a, u, n)!;
+        expect(one.amount.length).toBeLessThanOrEqual(20);
+        expect(displayAmount(one.amount, one.unit, n, "original").amount).toBe(a);
+      }
+    }
+  });
+  it("reads how many drinks", () => {
+    expect(["2", 4, "", "0", "1.5", 51, null].map(cleanMakes)).toEqual([2, 4, null, null, null, null, null]);
   });
 });
 

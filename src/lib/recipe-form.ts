@@ -1,3 +1,4 @@
+import { cleanMakes, perDrink } from "./amounts";
 import { getIngredient } from "./ingredients";
 import { slugify, SLUG_PATTERN } from "./slug";
 
@@ -38,6 +39,11 @@ export interface RecipeDraft {
   glass: string;
   garnish: string;
   method: string;
+  /**
+   * How many drinks the amounts below make, as the source wrote them. Only
+   * the form has this: what's saved is always one drink (see toCocktailRow).
+   */
+  makes: number;
   ingredients: RecipeLine[];
   sourceUrl: string;
   sourceNote: string;
@@ -58,6 +64,7 @@ export function emptyDraft(): RecipeDraft {
     glass: "",
     garnish: "",
     method: "",
+    makes: 1,
     ingredients: [],
     sourceUrl: "",
     sourceNote: "",
@@ -121,6 +128,7 @@ export function readRecipeForm(form: FormLike): RecipeDraft {
     glass: clean(form.get("glass"), LIMITS.glass),
     garnish: clean(form.get("garnish"), LIMITS.garnish),
     method: cleanBlock(form.get("method"), LIMITS.method),
+    makes: cleanMakes(form.get("makes")) ?? 1,
     ingredients,
     sourceUrl: clean(form.get("sourceUrl"), LIMITS.sourceUrl),
     sourceNote: clean(form.get("sourceNote"), LIMITS.sourceNote),
@@ -170,6 +178,9 @@ export function validateRecipe(d: RecipeDraft): RecipeErrors {
   const lines: Record<number, string> = {};
   d.ingredients.forEach((l, i) => {
     if (!l.ingredient) lines[i] = "Say what the ingredient is.";
+    else if (!perDrink(l.amount, l.unit, d.makes)) {
+      lines[i] = "Write the amount as a plain number (like 2 or 1 1/2) so it can be split into single drinks.";
+    }
   });
   if (Object.keys(lines).length > 0) errors.lines = lines;
   if (d.sourceUrl && !safeHttpUrl(d.sourceUrl)) errors.sourceUrl = "Use a full web address starting with https://.";
@@ -178,7 +189,7 @@ export function validateRecipe(d: RecipeDraft): RecipeErrors {
 
 export const hasErrors = (e: RecipeErrors) => Object.keys(e).length > 0;
 
-/** Row shape for the cocktails table (source = 'ours'). */
+/** Row shape for the cocktails table (source = 'ours'): the amounts for one drink. */
 export function toCocktailRow(d: RecipeDraft) {
   return {
     name: d.name,
@@ -187,8 +198,8 @@ export function toCocktailRow(d: RecipeDraft) {
     garnish: d.garnish || null,
     method_summary: d.method || null,
     ingredients: d.ingredients.map((l) => ({
-      amount: l.amount,
-      unit: l.unit,
+      // validateRecipe already refused any amount that can't be split.
+      ...(perDrink(l.amount, l.unit, d.makes) ?? { amount: l.amount, unit: l.unit }),
       ingredient: l.ingredient,
       ...(l.catalogId ? { catalog_id: l.catalogId } : {}),
     })),

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { hasErrors, readRecipeForm, toCocktailRow, uniqueSlug, validateRecipe, type RecipeDraft, type RecipeErrors } from "@/lib/recipe-form";
+import { MAX_SERVINGS } from "@/lib/amounts";
 import { parseIngredients } from "@/lib/cocktails";
 import { planMembershipChange, readShownCollections } from "@/lib/collections";
 import type { GuessInfo, ImportKind } from "@/lib/recipe-import";
@@ -168,7 +169,9 @@ export async function saveRecipe(prev: SaveState, formData: FormData): Promise<S
 
   revalidatePath("/");
   revalidatePath(`/cocktails/${slug}`);
-  redirect(`/cocktails/${slug}?recipe=${editing ? "saved" : "added"}${collectionsOk ? "" : "&collections=error"}`);
+  // Open the card at the size the recipe was written for, so it matches the source.
+  const serves = draft.makes > 1 && draft.makes <= MAX_SERVINGS ? `&serves=${draft.makes}` : "";
+  redirect(`/cocktails/${slug}?recipe=${editing ? "saved" : "added"}${serves}${collectionsOk ? "" : "&collections=error"}`);
 }
 
 /** Puts a recipe in exactly the picked collections (ids checked against the real list). */

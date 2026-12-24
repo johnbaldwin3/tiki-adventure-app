@@ -343,6 +343,7 @@ export default async function CocktailPage({ params, searchParams }: PageProps<"
               ? "Your original is saved and shared with every member, with your name on it."
               : "Recipe added to our list."
             : "Recipe saved."}
+          {servings > 1 && ` Shown for ${servings} drinks, as written. Pick 1× for a single drink.`}
         </FocusMessage>
       )}
 
