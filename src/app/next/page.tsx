@@ -88,8 +88,8 @@ export default async function NextPage() {
             below it move down. Staples like fresh citrus don&apos;t count.
           </li>
           <li>
-            When we&apos;re signed in, drinks our bar can make now get a boost (fresh citrus, water, soda, salt and
-            Angostura are assumed on hand), and ones a single ingredient away a smaller one.
+            When we&apos;re signed in, drinks our bar can make now get a boost (fresh citrus, water, soda and
+            salt are assumed on hand), and ones a single ingredient away a smaller one.
           </li>
           <li>Otherwise, Difford&apos;s ranking breaks ties (the IBA list and our own recipes come after the tiki Top 100, by name).</li>
         </ul>

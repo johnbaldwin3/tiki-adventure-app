@@ -269,7 +269,7 @@ export default async function CabinetPage({
         {summary.ready.length === 0 ? (
           <p className={`${card} text-sm italic text-ink-faint`}>
             {cabinet.size === 0
-              ? "Nothing yet — add what we have, and this fills in. Fresh citrus, water, soda, salt and Angostura are assumed on hand."
+              ? "Nothing yet — add what we have, and this fills in. Fresh citrus, water, soda and salt are assumed on hand."
               : summary.buyNext.length > 0
                 ? "Nothing complete yet — see Buy next below."
                 : "Nothing complete yet — add a few more ingredients."}

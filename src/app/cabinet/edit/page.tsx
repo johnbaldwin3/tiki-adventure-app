@@ -54,7 +54,7 @@ export default async function EditCabinetPage() {
       eyebrow="Our home bar"
       title="Edit our bar"
       icon="🍾"
-      intro="Tick what we have. Optionally note the exact bottle. Fresh citrus, water, soda, salt and Angostura are assumed on hand."
+      intro="Tick what we have. Optionally note the exact bottle. Fresh citrus, water, soda and salt are assumed on hand."
     >
       <CabinetForm groups={groups} saved={Object.fromEntries(cabinet)} />
     </PageShell>

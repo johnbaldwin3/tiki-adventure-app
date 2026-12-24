@@ -5,7 +5,7 @@ import { byListOrder } from "./order";
  * "Pick a drink": every drink our bar can make, or nearly make, grouped by
  * how many bottles we're missing (0, 1, 2 -- more than that isn't a pick
  * for tonight). Uses the same matching as the bar page (drinkAvailability):
- * staples (fresh citrus, water, soda, salt, Angostura) are assumed on hand,
+ * staples (fresh citrus, water, soda, salt) are assumed on hand,
  * "(optional)" lines don't count, and a drink with a line the catalog
  * doesn't recognise is left out, since we can't tell if we have it.
  *

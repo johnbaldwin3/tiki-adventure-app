@@ -134,7 +134,7 @@ in; see below.
   catalog lives in `src/data/ingredients.ts`: each style has a family,
   example brands (for rum, taken from Difford's Guide's product listing for
   the exact style, linked on the page), and "staple" flags for what's
-  assumed always on hand (fresh citrus, water/soda/salt, Angostura).
+  assumed always on hand (fresh citrus, water/soda/salt).
   `INGREDIENT_ALIASES` maps each recipe's exact wording to a style without
   changing the verified recipe text; unit tests fail if any recipe line is
   unmapped. Each example bottle links to a Total Wine search (their site
@@ -427,6 +427,7 @@ review pass:
 47. ✅ Bought it — every bottle in our bar (shelf and running low), its ingredient page and its edit page have "Add to shopping list" and "Bought it" side by side. "Bought it" asks how many (1 to 12) and needs "Add to our bar" to confirm; the bottles go in as spares (or the first becomes the open one if ours was finished) and it comes off the shopping list. Bottles we already have now stay on the shopping list when added on purpose, not only when low. No DB change
 48. ✅ Bottle sizes that add up — "Bought it" also asks what size (ours, unless changed). Each spare keeps its own size and opens at it (migration 0027 adds `cabinet_items.spare_sizes`). Each size has its own barcode: buying a new size asks for one, a barcode already saved for another bottle or size is refused, and changing a bottle's size no longer relabels its old barcode. Sizes can be picked in ounces (6 to 128 oz) everywhere, those bottles read in ounces first, and scans and barcode lookups understand "46 fl oz"; still stored in ml. On the shopping list, something we already have uses "Bought it" too. The bottle's edit page lists its spares by size, each with "Remove one" for one added by mistake
 49. ✅ Mixers by total volume — juices, sodas, cream of coconut, milk and cream (`isMixer`) are one running total instead of an open bottle with spares. "Bought it" (1 to 48 cans, cartons or bottles, any size), "Type in a bottle", scans, receipts and the shopping list all add ounces or ml to it; "We made this" pours from it, and it runs low at 8 oz (half a container for small cans). The total can be typed in oz or ml on Bottle levels and the edit page. Migration 0028 adds `cabinet_items.pack_ml` (size last bought), folds existing mixer spares into the total and lifts the 5 L limit; a mixer's `size_ml` is null. Every size picker also gets 4 and 5 oz and an "Other size…" to type any size, and bitters start at 4 oz
+51. ✅ Angostura is a tracked bottle — no longer a staple we always have, so it can be added, sized (4 oz), run low and go on the shopping list like other bitters. Drinks that need it are ready only when it's in our bar; lines marked optional still don't count. No DB change
 
 ## Future ideas (not yet scheduled)
 
