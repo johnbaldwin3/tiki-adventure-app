@@ -877,6 +877,20 @@ test("mixers: every purchase adds to one total, in ounces or ml; and sizes can b
   await expect(page.locator("#level-orange-bitters").getByLabel("Bottle size").locator("option:checked")).toHaveText("3 oz");
 });
 
+test("Angostura is a bottle we track, like any other bitters", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet");
+  await signIn(page, JOHN, "/cabinet/scan?type=1");
+  await page.getByLabel("Bottle", { exact: true }).fill("Angostura Aromatic");
+  await page.getByLabel("Style in our catalog").selectOption("angostura-bitters");
+  await page.getByLabel("Bottle size").selectOption({ label: "4 oz" });
+  await page.getByRole("button", { name: "Save to our bar" }).click();
+  await expect(page).toHaveURL(/levels=saved&id=angostura-bitters/);
+  await expect(page.locator("#level-angostura-bitters")).toContainText("about 4 fl oz (120 ml) left");
+  await page.goto("/ingredients/angostura-bitters");
+  await expect(page.getByText(/In our bar: Angostura Aromatic/)).toBeVisible();
+  await expect(page.getByText("Staple: assumed always on hand")).toHaveCount(0);
+});
+
 test("edit one bottle (style, name, size, level), remove it, and clear the whole bar", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "mutates the shared cabinet");
 
@@ -1027,9 +1041,9 @@ test("a bottle that also counts as another style: added, made, edited", async ({
   const axe = async () =>
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations).toEqual([]);
 
-  // Brooklyn Burro needs light gold rum, ginger syrup and pineapple juice.
+  // Brooklyn Burro needs light gold rum, ginger syrup, pineapple juice and Angostura.
   await signIn(page, JOHN, "/cabinet/edit");
-  for (const [family, id] of [["Syrups", "ginger-syrup"], ["Juices & purées", "pineapple-juice"]] as const) {
+  for (const [family, id] of [["Syrups", "ginger-syrup"], ["Juices & purées", "pineapple-juice"], ["Bitters", "angostura-bitters"]] as const) {
     await openFamily(page, family);
     await page.locator(`#have-${id}`).check();
   }

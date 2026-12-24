@@ -5,7 +5,7 @@ import { byListOrder } from "./order";
  * Pure "what can we make?" logic for the bar cabinet.
  *
  * A drink's requirements are its catalog ingredients, minus staples (fresh
- * citrus, water/soda/salt, Angostura -- assumed always on hand) and minus
+ * citrus, water/soda/salt -- assumed always on hand) and minus
  * lines the recipe marks "(optional)". If an ingredient appears both as
  * optional and required in one recipe, it's required.
  */

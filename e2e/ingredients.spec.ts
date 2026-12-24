@@ -77,7 +77,7 @@ test("back to the recipe keeps the batch size; without a recipe it's just All in
 });
 
 test("a staple ingredient says so", async ({ page }) => {
-  await page.goto("/ingredients/angostura-bitters");
+  await page.goto("/ingredients/lime");
   await expect(page.getByText("Staple: assumed always on hand")).toBeVisible();
 });
 
