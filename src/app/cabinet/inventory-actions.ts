@@ -5,10 +5,10 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { getSignedInUser } from "@/lib/auth/current-taster";
 import { safeNextPath } from "@/lib/auth/validate";
 import { fetchCocktailBySlug } from "@/lib/cocktails-data";
-import { getIngredient } from "@/lib/ingredients";
+import { getIngredient, isMixer } from "@/lib/ingredients";
 import type { DrinkVersions } from "@/lib/versions";
 import { fetchCocktailVersions } from "@/lib/versions-data";
-import { buyMore, DEFAULT_SIZE, editSpareSizes, levelFromRow, needsRestock, openNextBottle, opensWhenBought, parseBought, parseLevel, removeOneSpare, type BottleLevel, parsePercentLeft, parseSize, parseSpares, pourLines } from "@/lib/inventory";
+import { asVolume, buyMore, editSpareSizes, levelFor, MAX_BOUGHT, MAX_MIXER_BOUGHT, MAX_SPARES, needsRestock, openNextBottle, opensWhenBought, parseBought, parseLevel, removeOneSpare, type BottleLevel, parsePercentLeft, parseSize, parseSpares, parseVolume, pourLines, stockFields } from "@/lib/inventory";
 import { cleanAlso, pourFromBar } from "@/lib/also-styles";
 import { fetchBar } from "@/lib/cabinet-data";
 import { normalizeBottle } from "@/lib/cabinet";
@@ -31,15 +31,31 @@ import { findOrCreateStyle, loadCustomStyles } from "@/lib/server/custom-styles"
 
 type ServerDb = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
+/** The stock columns exactly as saved, to update a row only while they still hold. */
+type RawStock = { remaining_ml: number | string | null; spares: number };
+
 /** One bottle's name, size, level and spares as saved now; level is null when it's not on the shelf. */
-async function readLevel(db: ServerDb, id: string): Promise<{ level: BottleLevel | null; bottle: string | null; error: unknown }> {
+async function readLevel(db: ServerDb, id: string): Promise<{ level: BottleLevel | null; bottle: string | null; raw: RawStock | null; error: unknown }> {
   const { data, error } = await db
     .from("cabinet_items")
-    .select("bottle, size_ml, remaining_ml, spares, spare_sizes")
+    .select("bottle, size_ml, pack_ml, remaining_ml, spares, spare_sizes")
     .eq("ingredient_id", id)
     .maybeSingle();
-  if (error || !data) return { level: null, bottle: null, error };
-  return { level: levelFromRow(data), bottle: data.bottle as string | null, error: null };
+  if (error || !data) return { level: null, bottle: null, raw: null, error };
+  return { level: levelFor(id, data), bottle: data.bottle as string | null, raw: data as RawStock, error: null };
+}
+
+/** Saves a mixer's new total, only while its stock is still what we read (raw; null: not on our shelf yet), so no purchase or pour gets lost. */
+async function saveMixer(db: ServerDb, id: string, raw: RawStock | null, level: BottleLevel, tasterId: string) {
+  const fields = { ...stockFields(level), updated_by: tasterId };
+  if (!raw) {
+    return db
+      .from("cabinet_items")
+      .upsert([{ ingredient_id: id, bottle: null, ...fields }], { onConflict: "household_id,ingredient_id", ignoreDuplicates: true })
+      .select("ingredient_id");
+  }
+  const update = db.from("cabinet_items").update(fields).eq("ingredient_id", id).eq("spares", raw.spares);
+  return (raw.remaining_ml === null ? update.is("remaining_ml", null) : update.eq("remaining_ml", raw.remaining_ml)).select("ingredient_id");
 }
 
 /** Takes something off the shopping list (best effort: the bar itself is already saved). */
@@ -65,14 +81,35 @@ export async function setBottleLevel(formData: FormData): Promise<void> {
   const taster = await requireTaster(returnTo);
   if (!taster || !getIngredient(id)) redirect(back("error"));
 
+  if (isMixer(id)) {
+    const db = await createSupabaseServerClient();
+    const { level: before } = await readLevel(db, id);
+    const total = parseVolume(formData.get("amount"), formData.get("unit"), before?.sizeMl ?? null);
+    if (!before || total === null) redirect(back(before ? "amount" : "error"));
+    const after: BottleLevel = { sizeMl: before.sizeMl, remainingMl: total === "untracked" ? null : total, byVolume: true };
+    const { data, error } = await db
+      .from("cabinet_items")
+      .update({ ...stockFields(after), updated_by: taster.id })
+      .eq("ingredient_id", id)
+      .select("ingredient_id");
+    if (error || !data || data.length === 0) {
+      console.error("setBottleLevel (mixer) failed", error);
+      redirect(back("error"));
+    }
+    if (needsRestock(before) && !needsRestock(after)) await takeOffList(db, id);
+    revalidatePath("/cabinet");
+    revalidatePath("/shopping");
+    redirect(back("saved"));
+  }
+
   const untrack = formData.get("level") === "untrack";
-  const size = parseSize(formData.get("size")) ?? DEFAULT_SIZE;
+  const size = parseSize(formData.get("size"));
   const level = parseLevel(formData.get("level"));
-  if (!untrack && level === null) redirect(back("error"));
+  if (size === null || (!untrack && level === null)) redirect(back("error"));
 
   const db = await createSupabaseServerClient();
   const { level: before } = await readLevel(db, id);
-  const after: BottleLevel = { sizeMl: size, remainingMl: untrack ? null : size * level!, spares: before?.spares };
+  const after = levelFor(id, { size_ml: size, remaining_ml: untrack ? null : size * level!, spares: before?.spares });
   const { data, error } = await db
     .from("cabinet_items")
     .update({
@@ -148,6 +185,9 @@ export async function openSpare(formData: FormData): Promise<void> {
  * tapping) counts the bottles once. Each size has its own barcode: one
  * sent along is saved for the size bought, and refused if it's already
  * saved for another bottle or size.
+ *
+ * A mixer's volume goes up instead (the form sends the total it showed),
+ * and one we didn't have yet goes on the shelf with what was bought.
  */
 export async function boughtMore(formData: FormData): Promise<void> {
   const returnTo = safeNextPath(String(formData.get("returnTo") ?? "/cabinet"));
@@ -155,7 +195,8 @@ export async function boughtMore(formData: FormData): Promise<void> {
   if (!getIngredient(id)) redirect(withParam(returnTo, "bought", "error"));
   const back = (status: string) => withParam(withParam(returnTo, "bought", status), "id", id);
   const taster = await requireTaster(returnTo);
-  const count = parseBought(formData.get("count"));
+  const mixer = isMixer(id);
+  const count = parseBought(formData.get("count"), mixer ? MAX_MIXER_BOUGHT : MAX_BOUGHT);
   const expected = parseSpares(formData.get("spares"));
   if (!taster || count === null || expected === null) redirect(back("error"));
   const size = parseSize(formData.get("size"));
@@ -165,30 +206,36 @@ export async function boughtMore(formData: FormData): Promise<void> {
   if (rawBarcode && !barcode) redirect(back("barcode"));
 
   const db = await createSupabaseServerClient();
-  const { level, bottle, error: readError } = await readLevel(db, id);
+  const { level: saved, bottle, raw, error: readError } = await readLevel(db, id);
+  const level = saved ?? (mixer && !readError ? levelFor(id, {}) : null);
   if (!level) {
     console.error("boughtMore: read failed", readError);
     redirect(back("error"));
   }
   const opens = opensWhenBought(level);
-  if (level.spares !== expected || opens !== (formData.get("opens") === "1")) redirect(back("changed"));
+  const stale = mixer
+    ? String(formData.get("have") ?? "") !== String(level.remainingMl ?? "")
+    : level.spares !== expected || opens !== (formData.get("opens") === "1");
+  if (stale) redirect(back("changed"));
   const next = buyMore(level, count, size);
   if (!next) redirect(back("max"));
   if (barcode) {
-    const saved = await lookupOurs(barcode);
-    if (saved && (saved.catalogId !== id || (saved.sizeMl !== null && saved.sizeMl !== size))) redirect(back("taken"));
+    const known = await lookupOurs(barcode);
+    if (known && (known.catalogId !== id || (known.sizeMl !== null && known.sizeMl !== size))) redirect(back("taken"));
   }
-  const { data, error } = await db
-    .from("cabinet_items")
-    .update({
-      ...(opens ? { size_ml: next.sizeMl, remaining_ml: next.remainingMl } : {}),
-      spares: next.spares,
-      spare_sizes: next.spareSizes,
-      updated_by: taster.id,
-    })
-    .eq("ingredient_id", id)
-    .eq("spares", expected)
-    .select("ingredient_id");
+  const { data, error } = mixer
+    ? await saveMixer(db, id, raw, next, taster.id)
+    : await db
+        .from("cabinet_items")
+        .update({
+          ...(opens ? { size_ml: next.sizeMl, remaining_ml: next.remainingMl } : {}),
+          spares: next.spares,
+          spare_sizes: next.spareSizes,
+          updated_by: taster.id,
+        })
+        .eq("ingredient_id", id)
+        .eq("spares", expected)
+        .select("ingredient_id");
   if (error) {
     console.error("boughtMore failed", error);
     redirect(back("error"));
@@ -268,9 +315,11 @@ export async function saveBottle(formData: FormData): Promise<void> {
   }
   const style = getIngredient(styleRaw);
   const size = parseSize(formData.get("size"));
-  const left = parsePercentLeft(formData.get("percent"));
+  // A mixer's form has its total (an amount and unit) in place of a percent and spares.
+  const mixer = isMixer(id);
+  const left = mixer ? parseVolume(formData.get("amount"), formData.get("unit"), size) : parsePercentLeft(formData.get("percent"));
   if (!style || style.staple || size === null) redirect(withParam(page, "bottle", "error"));
-  if (left === null) redirect(withParam(page, "bottle", "percent"));
+  if (left === null) redirect(withParam(page, "bottle", mixer ? "amount" : "percent"));
   const spares = parseSpares(formData.get("spares"));
   if (spares === null) redirect(withParam(page, "bottle", "spares"));
   const rawBarcode = String(formData.get("barcode") ?? "").trim();
@@ -280,12 +329,22 @@ export async function saveBottle(formData: FormData): Promise<void> {
 
   const db = await createSupabaseServerClient();
   const { level: before } = await readLevel(db, id);
+  let after: BottleLevel;
+  if (mixer) {
+    const total = left === "untracked" ? null : left;
+    after = { sizeMl: size, remainingMl: total, byVolume: true };
+    if (!isMixer(style.id)) {
+      // Now a bottle: one open, and any whole ones beyond it are spares.
+      const open = total === null ? null : Math.min(total, size);
+      after = { sizeMl: size, remainingMl: open, spares: Math.min(MAX_SPARES, Math.floor(((total ?? 0) - (open ?? 0)) / size)) };
+    }
+  } else {
+    after = { sizeMl: size, remainingMl: left === "untracked" ? null : size * left, spares, spareSizes: editSpareSizes(before, size, spares) };
+    if (isMixer(style.id)) after = asVolume(after);
+  }
   const fields = {
     bottle: normalizeBottle(formData.get("bottle")),
-    size_ml: size,
-    remaining_ml: left === "untracked" ? null : Math.round(size * left * 10) / 10,
-    spares,
-    spare_sizes: editSpareSizes(before, size, spares),
+    ...stockFields(after),
     also_styles: cleanAlso(formData.getAll("also"), style.id),
     updated_by: taster.id,
   };
@@ -296,8 +355,7 @@ export async function saveBottle(formData: FormData): Promise<void> {
       console.error("saveBottle failed", error);
       redirect(withParam(page, "bottle", "error"));
     }
-    const after: BottleLevel = { sizeMl: size, remainingMl: fields.remaining_ml, spares };
-    if (before && needsRestock(before) && !needsRestock(after)) await takeOffList(db, id);
+    if (before && needsRestock(before) && !needsRestock(levelFor(id, fields))) await takeOffList(db, id);
   } else {
     const { data: taken, error: readError } = await db.from("cabinet_items").select("ingredient_id").in("ingredient_id", [style.id, id]);
     const rows = (taken ?? []) as { ingredient_id: string }[];

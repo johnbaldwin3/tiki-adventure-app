@@ -331,7 +331,7 @@ const tables = { cocktails, tasters, tastings };
 // tasters, and the owner column must be the signed-in taster -- mirroring
 // RLS. Upserts honour Prefer: resolution=ignore-duplicates like PostgREST.
 const shared = {
-  cabinet_items: { rows: new Map(), owner: "updated_by", columns: ["bottle", "size_ml", "remaining_ml", "spares", "spare_sizes", "also_styles", "rum_category", "rum_category_basis"], defaults: { spares: 0, spare_sizes: [], also_styles: [] } },
+  cabinet_items: { rows: new Map(), owner: "updated_by", columns: ["bottle", "size_ml", "pack_ml", "remaining_ml", "spares", "spare_sizes", "also_styles", "rum_category", "rum_category_basis"], defaults: { spares: 0, spare_sizes: [], also_styles: [] } },
   shopping_items: { rows: new Map(), owner: "added_by", columns: [] },
 };
 
@@ -374,6 +374,7 @@ function handleShared(name, req, res, url) {
         sendJson(res, 403, { code: "42501", message: `new row violates row-level security policy for table "${name}"` });
         return;
       }
+      const written = [];
       for (const r of rows) {
         const existing = table.rows.get(r.ingredient_id);
         if (ignoreDuplicates && existing) continue;
@@ -382,7 +383,9 @@ function handleShared(name, req, res, url) {
         row[table.owner] = r[table.owner];
         for (const c of table.columns) if (c in r) row[c] = r[c] ?? table.defaults?.[c] ?? null;
         table.rows.set(r.ingredient_id, row);
+        written.push(row);
       }
+      if (url.searchParams.has("select")) return sendJson(res, 201, written.map((r) => project(r, url.searchParams.get("select"))));
       res.writeHead(201);
       res.end();
     });
@@ -400,6 +403,9 @@ function handleShared(name, req, res, url) {
       // Optional guard: ... and spares = eq.<n> (opening a spare only once).
       const sparesEq = url.searchParams.get("spares");
       if (row && sparesEq !== null && String(row.spares ?? 0) !== sparesEq.replace(/^eq\./, "")) row = undefined;
+      // ... and remaining_ml = eq.<ml> or is.null (a mixer's total still what we read).
+      const mlEq = url.searchParams.get("remaining_ml");
+      if (row && mlEq !== null && (mlEq === "is.null" ? row.remaining_ml != null : Number(row.remaining_ml ?? NaN) !== Number(mlEq.replace(/^eq\./, "")))) row = undefined;
       if (row) for (const c of [...table.columns, table.owner]) if (c in patch) row[c] = patch[c];
       sendJson(res, 200, row ? [project(row, url.searchParams.get("select"))] : []);
     });

@@ -3,7 +3,7 @@ import { cache } from "react";
 import { getSignedInUser } from "./auth/current-taster";
 import { cleanAlso, stylesOnHand, type AlsoStyles } from "./also-styles";
 import { getIngredient } from "./ingredients";
-import { levelFromRow, type BottleLevel, type RecordedPourLine } from "./inventory";
+import { levelFor, type BottleLevel, type RecordedPourLine } from "./inventory";
 import { loadCustomStyles } from "./server/custom-styles";
 import { createSupabaseServerClient } from "./supabase-server";
 
@@ -22,7 +22,7 @@ export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: I
   if (!user?.taster) return null;
   await loadCustomStyles();
   const db = await createSupabaseServerClient();
-  const { data, error } = await db.from("cabinet_items").select("ingredient_id, bottle, size_ml, remaining_ml, spares, spare_sizes, also_styles");
+  const { data, error } = await db.from("cabinet_items").select("ingredient_id, bottle, size_ml, pack_ml, remaining_ml, spares, spare_sizes, also_styles");
   if (error) throw new Error(`Failed to fetch cabinet: ${error.message}`);
   const cabinet: Cabinet = new Map();
   const inventory: Inventory = new Map();
@@ -31,6 +31,7 @@ export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: I
     ingredient_id: string;
     bottle: string | null;
     size_ml: number | string | null;
+    pack_ml: number | string | null;
     remaining_ml: number | string | null;
     spares?: number | string | null;
     spare_sizes?: unknown;
@@ -38,7 +39,7 @@ export const fetchBar = cache(async (): Promise<{ cabinet: Cabinet; inventory: I
   }[]) {
     if (!getIngredient(row.ingredient_id)) continue;
     cabinet.set(row.ingredient_id, row.bottle);
-    inventory.set(row.ingredient_id, levelFromRow(row));
+    inventory.set(row.ingredient_id, levelFor(row.ingredient_id, row));
     const extra = cleanAlso(row.also_styles, row.ingredient_id);
     if (extra.length > 0) also.set(row.ingredient_id, extra);
   }

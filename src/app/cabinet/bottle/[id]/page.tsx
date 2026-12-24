@@ -10,9 +10,10 @@ import { getSignedInUser } from "@/lib/auth/current-taster";
 import { BOTTLE_MAX_LENGTH } from "@/lib/cabinet";
 import { fetchBar, fetchShoppingList } from "@/lib/cabinet-data";
 import { getIngredient, ingredientsByFamily } from "@/lib/ingredients";
-import { DEFAULT_SIZE, describeLeft, describeSpares, isLow, MAX_SPARES, percentLeft, sizeLabel, spareSizesOf, sparesOf } from "@/lib/inventory";
+import { defaultSizeFor, describeLeft, describeSpares, isLow, MAX_SPARES, percentLeft, sizeLabel, spareSizesOf, sparesOf } from "@/lib/inventory";
 import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
-import { SizeOptions } from "@/components/size-options";
+import { SizePicker } from "@/components/size-picker";
+import { VolumeField } from "@/components/volume-field";
 import { BarcodeField } from "@/components/barcode-field";
 import { AlsoStylesField } from "@/components/also-styles";
 import { NewStyleFields } from "@/components/new-style-fields";
@@ -102,7 +103,7 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
   const groups = ingredientsByFamily().map((g) => ({ family: g.family, items: g.items.filter((i) => !i.staple) })).filter((g) => g.items.length > 0);
 
   return (
-    <PageShell {...shell} intro="Change anything about this bottle, then save. Leave “how much is left” blank to stop tracking it.">
+    <PageShell {...shell} intro={level.byVolume ? "We count everything we have of this together. Change anything, then save." : "Change anything about this bottle, then save. Leave “how much is left” blank to stop tracking it."}>
       {sp.bottle === "error" && (
         <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
           Couldn&apos;t save that. Please try again.
@@ -126,6 +127,11 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
       {sp.bottle === "percent" && (
         <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
           “How much is left” needs a number from 0 to 100 (or leave it blank).
+        </FocusMessage>
+      )}
+      {sp.bottle === "amount" && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          “How much we have” needs a number (or leave it blank).
         </FocusMessage>
       )}
       {sp.bottle === "spares" && (
@@ -247,55 +253,59 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
         </div>
         <div>
           <label htmlFor="size" className="text-xs font-semibold text-ink-soft">
-            Bottle size
+            {level.byVolume ? "Size we usually buy" : "Bottle size"}
           </label>
-          <select id="size" name="size" defaultValue={String(level.sizeMl ?? DEFAULT_SIZE)} className={field}>
-            <SizeOptions also={[level.sizeMl]} />
-          </select>
+          <SizePicker id="size" name="size" required value={level.sizeMl ?? defaultSizeFor(id)} className={field} />
         </div>
-        <div>
-          <label htmlFor="percent" className="text-xs font-semibold text-ink-soft">
-            How much is left, in % <span className="font-normal">(100 = full, blank = not tracked)</span>
-          </label>
-          <input
-            id="percent"
-            name="percent"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={100}
-            step="any"
-            defaultValue={percentLeft(level)}
-            className={field}
-          />
-          <p className="mt-1 text-xs text-ink-faint">
-            Not sure?{" "}
-            <Link href="/cabinet/scan" className="font-semibold text-teal underline underline-offset-2">
-              Snap a photo
-            </Link>{" "}
-            and we&apos;ll estimate it.
-          </p>
-        </div>
-        <div>
-          <label htmlFor="spares" className="text-xs font-semibold text-ink-soft">
-            Spare bottles <span className="font-normal">(sealed, of the same thing)</span>
-          </label>
-          <input
-            id="spares"
-            name="spares"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={MAX_SPARES}
-            step={1}
-            defaultValue={spares}
-            aria-describedby="spares-hint"
-            className={field}
-          />
-          <p id="spares-hint" className="mt-1 text-xs text-ink-faint">
-            When the open bottle runs low we&apos;ll remind you a spare is waiting, and keep it off the shopping list.
-          </p>
-        </div>
+        {level.byVolume ? (
+          <VolumeField id="amount" level={level} label="How much we have in all" />
+        ) : (
+          <>
+            <div>
+              <label htmlFor="percent" className="text-xs font-semibold text-ink-soft">
+                How much is left, in % <span className="font-normal">(100 = full, blank = not tracked)</span>
+              </label>
+              <input
+                id="percent"
+                name="percent"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={100}
+                step="any"
+                defaultValue={percentLeft(level)}
+                className={field}
+              />
+              <p className="mt-1 text-xs text-ink-faint">
+                Not sure?{" "}
+                <Link href="/cabinet/scan" className="font-semibold text-teal underline underline-offset-2">
+                  Snap a photo
+                </Link>{" "}
+                and we&apos;ll estimate it.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="spares" className="text-xs font-semibold text-ink-soft">
+                Spare bottles <span className="font-normal">(sealed, of the same thing)</span>
+              </label>
+              <input
+                id="spares"
+                name="spares"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={MAX_SPARES}
+                step={1}
+                defaultValue={spares}
+                aria-describedby="spares-hint"
+                className={field}
+              />
+              <p id="spares-hint" className="mt-1 text-xs text-ink-faint">
+                When the open bottle runs low we&apos;ll remind you a spare is waiting, and keep it off the shopping list.
+              </p>
+            </div>
+          </>
+        )}
         <BarcodeField
           defaultValue={barcode ?? ""}
           hint={

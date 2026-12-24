@@ -147,19 +147,36 @@ describe("planBottleSaves", () => {
     expect(planBottleSaves([save({})], new Map([["coffee-liqueur", have(0)]]))).toEqual({
       upserts: [],
       spareAdds: [{ ingredientId: "coffee-liqueur", from: 0, to: 1, sizes: [750] }],
+      mixerAdds: [],
     });
     expect(planBottleSaves([save({ count: 3 })], new Map([["coffee-liqueur", have(98)]])).spareAdds[0].to).toBe(99);
   });
 
   it("replacing keeps the spares we had; extra bought bottles become spares", () => {
     expect(planBottleSaves([save({ mode: "replace", count: 2 })], new Map([["coffee-liqueur", { ...have(1), sizeMl: 1000 }]])).upserts).toEqual([
-      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, remaining_ml: 750, spares: 2, spare_sizes: [1000, 750] },
+      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, pack_ml: null, remaining_ml: 750, spares: 2, spare_sizes: [1000, 750] },
     ]);
   });
 
   it("something new is the open bottle, whatever the choice", () => {
     expect(planBottleSaves([save({ count: 2 })], new Map()).upserts).toEqual([
-      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, remaining_ml: 750, spares: 1, spare_sizes: [750] },
+      { ingredient_id: "coffee-liqueur", bottle: "Mr Black", size_ml: 750, pack_ml: null, remaining_ml: 750, spares: 1, spare_sizes: [750] },
     ]);
+  });
+
+  it("mixers add up, whatever they came in", () => {
+    const juice = (over: object) => save({ ingredientId: "pineapple-juice", bottle: "Dole", ...over });
+    const cans = juice({ sizeMl: 237, remainingMl: 237, count: 24 });
+    const carton = juice({ sizeMl: 1360, remainingMl: 1360, mode: "replace" });
+    const ours = new Map([["pineapple-juice", { sizeMl: 1360, remainingMl: 500, byVolume: true }]]);
+    expect(planBottleSaves([cans], ours)).toEqual({
+      upserts: [],
+      spareAdds: [],
+      mixerAdds: [{ ingredientId: "pineapple-juice", level: { sizeMl: 237, remainingMl: 6188, byVolume: true } }],
+    });
+    const row = { ingredient_id: "pineapple-juice", bottle: "Dole", size_ml: null, spares: 0, spare_sizes: [] };
+    // Two receipt lines of it count together; "replace" starts over.
+    expect(planBottleSaves([cans, carton], new Map()).upserts).toEqual([{ ...row, pack_ml: 1360, remaining_ml: 7048 }]);
+    expect(planBottleSaves([carton], ours).upserts).toEqual([{ ...row, pack_ml: 1360, remaining_ml: 1360 }]);
   });
 });

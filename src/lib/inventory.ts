@@ -1,5 +1,5 @@
 import { formatFraction, ML_PER_FL_OZ, mlPerUnit, parseAmount } from "./amounts";
-import { resolveLine } from "./ingredients";
+import { getIngredient, isMixer, resolveLine } from "./ingredients";
 
 /**
  * Pure logic for the living bar inventory: what a drink pours, bottle
@@ -9,18 +9,24 @@ import { resolveLine } from "./ingredients";
 /** Common bottle sizes (ml). */
 export const SIZE_CHOICES = [50, 100, 200, 375, 500, 700, 750, 1000, 1750] as const;
 export const DEFAULT_SIZE = 750;
+const isBitters = (id: string) => getIngredient(id)?.family === "Bitters";
+/** The size to start with for something whose size we don't know: bitters come in little 4 oz bottles. */
+export const defaultSizeFor = (id: string): number => (isBitters(id) ? ozSizeMl(4) : DEFAULT_SIZE);
 
 /**
- * Common sizes sold in fluid ounces: juice cans and cartons, mixers, cream
+ * Common sizes sold in fluid ounces: bitters, juice cans and cartons, mixers, cream
  * of coconut. Every size is kept in ml, so a size is "in ounces" when it's
  * one of these. (Ones that match a metric size, like 25.4 oz, are left out.)
  */
-export const OZ_CHOICES = [6, 7.5, 8, 8.4, 10, 12, 13.5, 15, 16, 20, 24, 32, 46, 48, 52, 64, 96, 128] as const;
+export const OZ_CHOICES = [4, 5, 6, 7.5, 8, 8.4, 10, 12, 13.5, 15, 16, 20, 24, 32, 46, 48, 52, 64, 96, 128] as const;
 /** What the label says in ml: a US fluid ounce is 29.57 ml (recipes pour the bar's rounded 30 ml). */
 export const ozSizeMl = (oz: number): number => Math.round(oz * 29.5735);
-/** The size in fluid ounces, if it's one of the ounce sizes (within a ml or two of it); else null. */
+/** The size in fluid ounces, if it's one of the ounce sizes (within a ml or two of it) or exactly a whole number of ounces; else null. */
 export function sizeOz(ml: number | null): number | null {
-  return ml === null ? null : (OZ_CHOICES.find((oz) => Math.abs(ozSizeMl(oz) - ml) <= 2) ?? null);
+  if (ml === null) return null;
+  const listed = OZ_CHOICES.find((oz) => Math.abs(ozSizeMl(oz) - ml) <= 2);
+  const whole = Math.round(ml / 29.5735);
+  return listed ?? (whole > 0 && ozSizeMl(whole) === ml ? whole : null);
 }
 
 /** Quick "how much is left" choices, as a fraction of the bottle. */
@@ -41,7 +47,18 @@ export interface BottleLevel {
   spares?: number;
   /** Each spare's size, next to open first (missing or null: same as the open bottle; see spareSizesOf). */
   spareSizes?: (number | null)[];
+  /**
+   * A mixer (see isMixer): remainingMl is everything we have, in however
+   * many containers, sizeMl is the size we last bought, and there are no
+   * spares.
+   */
+  byVolume?: boolean;
+  /** Bitters: used by the dash, so a half-full little bottle isn't low yet. */
+  byDash?: boolean;
 }
+
+/** A level with its stock filled in. */
+type Stock = BottleLevel & Required<Pick<BottleLevel, "spares" | "spareSizes">>;
 
 /** "750 ml" / "1 L" / "46 oz". */
 export function sizeLabel(ml: number): string {
@@ -58,6 +75,40 @@ export function levelFromRow(row: { size_ml?: unknown; remaining_ml?: unknown; s
     remainingMl: num(row.remaining_ml),
     spares: num(row.spares) ?? 0,
     spareSizes: Array.isArray(row.spare_sizes) ? row.spare_sizes.map(num) : [],
+  };
+}
+
+/** Most of one mixer we keep count of, in ml (matches the database check). */
+export const MAX_VOLUME_ML = 99_999;
+const roundMl = (ml: number) => Math.round(ml * 10) / 10;
+
+/** A bottle and its spares as one running total: how a mixer is counted. */
+export function asVolume(level: BottleLevel): Stock {
+  const sealed = spareSizesOf(level).reduce<number>((sum, s) => sum + (s ?? 0), 0);
+  const total = level.remainingMl === null ? sealed || null : level.remainingMl + sealed;
+  return {
+    sizeMl: level.sizeMl,
+    remainingMl: total === null ? null : Math.min(MAX_VOLUME_ML, roundMl(total)),
+    spares: 0,
+    spareSizes: [],
+    byVolume: true,
+  };
+}
+
+/** One style's saved row -> its level: a running total for mixers (whose container size is in pack_ml), else the open bottle and its spares. */
+export function levelFor(id: string, row: Parameters<typeof levelFromRow>[0] & { pack_ml?: unknown }): BottleLevel {
+  if (!isMixer(id)) return isBitters(id) ? { ...levelFromRow(row), byDash: true } : levelFromRow(row);
+  return asVolume(levelFromRow({ ...row, size_ml: row.pack_ml ?? row.size_ml }));
+}
+
+/** A level -> the columns to save. A mixer has no size_ml, because that's the most an open bottle can hold. */
+export function stockFields(level: BottleLevel) {
+  return {
+    size_ml: level.byVolume ? null : level.sizeMl,
+    pack_ml: level.byVolume ? level.sizeMl : null,
+    remaining_ml: level.remainingMl === null ? null : roundMl(level.remainingMl),
+    spares: sparesOf(level),
+    spare_sizes: spareSizesOf(level),
   };
 }
 
@@ -105,8 +156,15 @@ export function lowThresholdMl(sizeMl: number | null): number {
   return Math.max(sizeMl * 0.2, Math.min(60, sizeMl * 0.5));
 }
 
+/** A mixer runs low at 8 oz (about three drinks' worth), or half a container for small cans. */
+export function lowVolumeMl(sizeMl: number | null): number {
+  return Math.min(240, (sizeMl ?? 240) / 2);
+}
+
 export function isLow(level: BottleLevel): boolean {
-  return level.remainingMl !== null && level.remainingMl <= lowThresholdMl(level.sizeMl);
+  if (level.remainingMl === null) return false;
+  if (level.byDash && level.sizeMl) return level.remainingMl <= level.sizeMl * 0.2;
+  return level.remainingMl <= (level.byVolume ? lowVolumeMl(level.sizeMl) : lowThresholdMl(level.sizeMl));
 }
 
 /** Sealed spares behind the open bottle (0 when unknown). */
@@ -172,7 +230,7 @@ export function parseSpares(raw: unknown): number | null {
  * open bottle, full, at its own size. Untracked bottles stay untracked.
  * Null when there's no spare to open.
  */
-export function openNextBottle(level: BottleLevel): Required<BottleLevel> | null {
+export function openNextBottle(level: BottleLevel): Stock | null {
   if (sparesOf(level) === 0) return null;
   const [sizeMl, ...spareSizes] = spareSizesOf(level);
   return { sizeMl, remainingMl: level.remainingMl === null ? null : sizeMl, spares: spareSizes.length, spareSizes };
@@ -181,27 +239,36 @@ export function openNextBottle(level: BottleLevel): Required<BottleLevel> | null
 /** Most bottles "Bought it" adds in one go (a case). */
 export const MAX_BOUGHT = 12;
 
-/** Validates how many bottles were bought (1-12; left out counts as 1); null when it isn't. */
-export function parseBought(raw: unknown): number | null {
+/** Most cans, cartons or bottles of a mixer added in one go (two 24-packs). */
+export const MAX_MIXER_BOUGHT = 48;
+
+/** Validates how many were bought (1-12, or up to `max`; left out counts as 1); null when it isn't. */
+export function parseBought(raw: unknown, max = MAX_BOUGHT): number | null {
   if (raw === null || raw === undefined || raw === "") return 1;
   const s = String(raw).trim();
   if (!/^\d{1,2}$/.test(s)) return null;
   const n = Number(s);
-  return n >= 1 && n <= MAX_BOUGHT ? n : null;
+  return n >= 1 && n <= max ? n : null;
 }
 
 /** The open bottle is finished and nothing is waiting behind it: the next one bought becomes the open bottle. */
 export function opensWhenBought(level: BottleLevel): boolean {
-  return level.sizeMl !== null && level.remainingMl !== null && level.remainingMl <= 0 && sparesOf(level) === 0;
+  return !level.byVolume && level.sizeMl !== null && level.remainingMl !== null && level.remainingMl <= 0 && sparesOf(level) === 0;
 }
 
 /**
  * Buying `count` more of something on the shelf, each `sizeMl` (null: same
  * as the open bottle): they wait as sealed spares, except that the first replaces a finished bottle with no spare
- * behind it (full). Null when that's more spares than we keep count of.
+ * behind it (full). A mixer's volume just goes up. Null when that's more
+ * than we keep count of (or a mixer whose size we don't know).
  */
-export function buyMore(level: BottleLevel, count: number, sizeMl: number | null = null): Required<BottleLevel> | null {
+export function buyMore(level: BottleLevel, count: number, sizeMl: number | null = null): Stock | null {
   const size = sizeMl ?? level.sizeMl;
+  if (level.byVolume) {
+    if (size === null) return null;
+    const total = roundMl((level.remainingMl ?? 0) + count * size);
+    return total > MAX_VOLUME_ML ? null : { sizeMl: size, remainingMl: total, spares: 0, spareSizes: [], byVolume: true };
+  }
   const opens = opensWhenBought(level);
   const spareSizes = [...spareSizesOf(level), ...Array<number | null>(count - (opens ? 1 : 0)).fill(size)];
   if (spareSizes.length > MAX_SPARES) return null;
@@ -225,9 +292,9 @@ export function removeOneSpare(level: BottleLevel, sizeMl: number | null): { spa
   return { spares: spareSizes.length, spareSizes };
 }
 
-/** Fraction of the bottle left (0-1), or null if we don't know the size or aren't tracking. */
+/** Fraction of the bottle left (0-1), or null if we don't know the size or aren't tracking (or it's a mixer's total, which has no "full"). */
 export function fractionLeft(level: BottleLevel): number | null {
-  if (level.remainingMl === null || !level.sizeMl) return null;
+  if (level.byVolume || level.remainingMl === null || !level.sizeMl) return null;
   return Math.max(0, Math.min(1, level.remainingMl / level.sizeMl));
 }
 
@@ -240,7 +307,9 @@ export function describeLeft(level: BottleLevel): string | null {
   const sizeInOz = sizeOz(level.sizeMl);
   if (sizeInOz !== null) {
     // By the label's ounces, so a full 32 oz carton reads 32.
-    const left = Math.round((level.remainingMl / level.sizeMl!) * sizeInOz * 4) / 4;
+    const exact = (level.remainingMl / level.sizeMl!) * sizeInOz;
+    // A mixer's big total is in whole ounces.
+    const left = level.byVolume && exact >= 20 ? Math.round(exact) : Math.round(exact * 4) / 4;
     return left > 0 ? `about ${formatFraction(left)} fl oz (${ml} ml) left` : `about ${ml} ml left`;
   }
   const oz = Math.round((level.remainingMl / ML_PER_FL_OZ) * 4) / 4;
@@ -280,4 +349,39 @@ export function parsePercentLeft(raw: unknown): number | "untracked" | null {
   if (!/^\d{1,3}(\.\d+)?$/.test(s)) return null;
   const n = Number(s);
   return n >= 0 && n <= 100 ? n / 100 : null;
+}
+
+/** ml in one ounce as this container's label counts it (so 24 cans of 8 oz are 192 oz, not 192.3). */
+function mlPerLabelOz(sizeMl: number | null): number {
+  const oz = sizeOz(sizeMl);
+  return oz === null ? 29.5735 : sizeMl! / oz;
+}
+
+export type VolumeUnit = "oz" | "ml";
+
+/** A mixer's total for its form field: in ounces when that's how it's sold, else ml. */
+export function volumeField(level: BottleLevel): { amount: string; unit: VolumeUnit } {
+  const unit: VolumeUnit = level.sizeMl !== null && sizeOz(level.sizeMl) === null ? "ml" : "oz";
+  if (level.remainingMl === null) return { amount: "", unit };
+  const n = unit === "oz" ? level.remainingMl / mlPerLabelOz(level.sizeMl) : level.remainingMl;
+  return { amount: String(Math.round(n * 100) / 100), unit };
+}
+
+/**
+ * Validates a typed total (ounces are converted to ml). Returns ml,
+ * "untracked" for a blank field, or null when it isn't a sane amount.
+ */
+export function parseVolume(amount: unknown, unit: unknown, sizeMl: number | null): number | "untracked" | null {
+  const s = String(amount ?? "").trim();
+  if (s === "") return "untracked";
+  if (!/^\d{1,6}(\.\d+)?$|^\.\d+$/.test(s) || (unit !== "oz" && unit !== "ml")) return null;
+  const ml = roundMl(unit === "oz" ? Number(s) * mlPerLabelOz(sizeMl) : Number(s));
+  return ml <= MAX_VOLUME_ML ? ml : null;
+}
+
+/** "192 fl oz (5688 ml)": what a purchase adds up to. */
+export function describeVolume(count: number, sizeMl: number): string {
+  const oz = Math.round(((count * sizeMl) / mlPerLabelOz(sizeMl)) * 10) / 10;
+  const ml = Math.round(count * sizeMl);
+  return sizeOz(sizeMl) === null ? `${ml} ml (${oz} fl oz)` : `${oz} fl oz (${ml} ml)`;
 }

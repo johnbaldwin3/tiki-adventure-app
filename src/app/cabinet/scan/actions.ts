@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSignedInUser } from "@/lib/auth/current-taster";
-import { getIngredient } from "@/lib/ingredients";
-import { isLow, levelFromRow } from "@/lib/inventory";
+import { getIngredient, isMixer } from "@/lib/ingredients";
+import { isLow, levelFor, stockFields } from "@/lib/inventory";
 import { planBottleSaves, readBottleForm, readReceiptForm, type BottleDraft, type BottleSave, type ReceiptDraft, type RowProblem } from "@/lib/scan";
 import { ImportError } from "@/lib/server/recipe-ai";
 import { normalizeBarcode } from "@/lib/barcode";
@@ -79,13 +79,13 @@ async function saveBottles(saves: BottleSave[], tasterId: string): Promise<boole
   // What we have now (and its spares), so a bottle of something already on the shelf can be added as a spare.
   const { data: rows, error: readError } = await db
     .from("cabinet_items")
-    .select("ingredient_id, size_ml, remaining_ml, spares, spare_sizes")
+    .select("ingredient_id, size_ml, pack_ml, remaining_ml, spares, spare_sizes")
     .in("ingredient_id", saves.map((s) => s.ingredientId));
   if (readError) {
     console.error("scan save: read failed", readError);
     return false;
   }
-  const have = new Map((rows ?? []).map((r) => [r.ingredient_id as string, levelFromRow(r)]));
+  const have = new Map((rows ?? []).map((r) => [r.ingredient_id as string, levelFor(r.ingredient_id, r)]));
   const plan = planBottleSaves(saves, have);
   if (plan.upserts.length > 0) {
     const { error } = await db.from("cabinet_items").upsert(
@@ -110,11 +110,27 @@ async function saveBottles(saves: BottleSave[], tasterId: string): Promise<boole
       return false;
     }
   }
+  for (const add of plan.mixerAdds) {
+    const was = rows!.find((r) => r.ingredient_id === add.ingredientId)!;
+    const update = db
+      .from("cabinet_items")
+      .update({ ...stockFields(add.level), updated_by: tasterId })
+      .eq("ingredient_id", add.ingredientId)
+      .eq("spares", was.spares);
+    // Only while the total is still what we read, as above.
+    const { data, error } = await (was.remaining_ml === null ? update.is("remaining_ml", null) : update.eq("remaining_ml", was.remaining_ml)).select("ingredient_id");
+    if (error || !data || data.length === 0) {
+      console.error("scan save: adding to a mixer failed", error);
+      return false;
+    }
+  }
   // In the bar now: off the shopping list (best effort) -- unless it's
   // running low, then it stays there to restock.
   const spared = new Set(plan.spareAdds.map((a) => a.ingredientId));
+  const mixerLevels = new Map(plan.mixerAdds.map((a) => [a.ingredientId, a.level]));
+  for (const u of plan.upserts) if (isMixer(u.ingredient_id)) mixerLevels.set(u.ingredient_id, levelFor(u.ingredient_id, u));
   const stocked = saves
-    .filter((s) => spared.has(s.ingredientId) || s.count > 1 || !isLow({ sizeMl: s.sizeMl, remainingMl: s.remainingMl }))
+    .filter((s) => mixerLevels.has(s.ingredientId) ? !isLow(mixerLevels.get(s.ingredientId)!) : spared.has(s.ingredientId) || s.count > 1 || !isLow(levelFor(s.ingredientId, { size_ml: s.sizeMl, remaining_ml: s.remainingMl })))
     .map((s) => s.ingredientId);
   if (stocked.length > 0) {
     const { error: listError } = await db.from("shopping_items").delete().in("ingredient_id", stocked);
