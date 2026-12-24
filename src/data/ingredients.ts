@@ -9,8 +9,8 @@
  *   sound alike — they come from Difford's Guide's own product listing for
  *   the exact style its recipes call for (`brandsSource`). Elsewhere they're
  *   the bottle the recipe names plus widely available equivalents.
- * - `staple: true` = assumed always on hand (fresh citrus, water/soda/salt,
- *   Angostura), per John: these never block a drink from being "makeable".
+ * - `staple: true` = assumed always on hand (fresh citrus, water/soda/salt),
+ *   per John: these never block a drink from being "makeable".
  *
  * The recipe text itself (src cocktails.ingredients) is never changed; the
  * mapping below only links each verified wording to a catalog entry.
@@ -339,7 +339,7 @@ export const INGREDIENTS: Ingredient[] = [
   { id: "maraschino-cherry-syrup", name: "Maraschino cherry syrup (from the jar)", family: "Syrups", brands: ["Luxardo Maraschino Cherries"] },
 
   // --------------------------------------------------------- Bitters
-  { id: "angostura-bitters", name: "Angostura aromatic bitters", family: "Bitters", brands: ["Angostura Aromatic"], staple: true },
+  { id: "angostura-bitters", name: "Angostura aromatic bitters", family: "Bitters", brands: ["Angostura Aromatic"] },
   { id: "orange-bitters", name: "Orange bitters", family: "Bitters", brands: ["Angostura Orange"] },
   { id: "creole-bitters", name: "Peychaud's / Creole bitters", family: "Bitters", brands: ["Peychaud's"] },
   { id: "pimento-bitters", name: "Pimento (allspice) bitters", family: "Bitters", brands: ["Dale DeGroff's Pimento Aromatic Bitters"] },

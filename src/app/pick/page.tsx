@@ -223,7 +223,7 @@ export default async function PickPage({ searchParams }: PageProps<"/pick">) {
           <Link href="/cabinet/edit" className="font-semibold text-teal underline underline-offset-2">
             Add what we have
           </Link>{" "}
-          and this fills in. Fresh citrus, water, soda, salt and Angostura are assumed on hand.
+          and this fills in. Fresh citrus, water, soda and salt are assumed on hand.
         </p>
       ) : (
         <>
@@ -298,7 +298,7 @@ export default async function PickPage({ searchParams }: PageProps<"/pick">) {
         <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-ink-soft">
           <li>
             Drinks we have every ingredient for come first, then ones a single bottle away, then two. Fresh citrus, water,
-            soda, salt and Angostura are assumed on hand, and optional lines don&apos;t count.
+            soda and salt are assumed on hand, and optional lines don&apos;t count.
           </li>
           <li>
             Within each group our favourites lead, by our average rating. Drinks we haven&apos;t rated count as our overall

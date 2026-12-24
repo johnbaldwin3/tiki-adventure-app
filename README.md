@@ -134,7 +134,7 @@ in; see below.
   catalog lives in `src/data/ingredients.ts`: each style has a family,
   example brands (for rum, taken from Difford's Guide's product listing for
   the exact style, linked on the page), and "staple" flags for what's
-  assumed always on hand (fresh citrus, water/soda/salt, Angostura).
+  assumed always on hand (fresh citrus, water/soda/salt).
   `INGREDIENT_ALIASES` maps each recipe's exact wording to a style without
   changing the verified recipe text; unit tests fail if any recipe line is
   unmapped. Each example bottle links to a Total Wine search (their site
@@ -429,7 +429,8 @@ review pass:
 48. ✅ Bottle sizes that add up — "Bought it" also asks what size (ours, unless changed). Each spare keeps its own size and opens at it (migration 0027 adds `cabinet_items.spare_sizes`). Each size has its own barcode: buying a new size asks for one, a barcode already saved for another bottle or size is refused, and changing a bottle's size no longer relabels its old barcode. Sizes can be picked in ounces (6 to 128 oz) everywhere, those bottles read in ounces first, and scans and barcode lookups understand "46 fl oz"; still stored in ml. On the shopping list, something we already have uses "Bought it" too. The bottle's edit page lists its spares by size, each with "Remove one" for one added by mistake
 49. ✅ Mixers by total volume — juices, sodas, cream of coconut, milk and cream (`isMixer`) are one running total instead of an open bottle with spares. "Bought it" (1 to 48 cans, cartons or bottles, any size), "Type in a bottle", scans, receipts and the shopping list all add ounces or ml to it; "We made this" pours from it, and it runs low at 8 oz (half a container for small cans). The total can be typed in oz or ml on Bottle levels and the edit page. Migration 0028 adds `cabinet_items.pack_ml` (size last bought), folds existing mixer spares into the total and lifts the 5 L limit; a mixer's `size_ml` is null. Every size picker also gets 4 and 5 oz and an "Other size…" to type any size, and bitters start at 4 oz
 50. ✅ Bottles that count as more than one style — "Also counts as" on the add-a-bottle form and the bottle edit page: an aged rum can also be our light gold rum. Every "can we make it?" check (our bar, recipe cards, Pick a drink, What next, shopping list, taster pages) uses both, the recipe card says which bottle stands in, and "We made this" counts that bottle down (a style's own bottle comes first if we have one). Migration 0029 adds `cabinet_items.also_styles`
-51. ✅ Recipes that serve more than one — the recipe helper reads how many drinks a recipe makes ("Serves 2", or a page's `recipeYield`) and keeps its amounts as written. "This recipe makes … drinks" on the add and edit forms is saved as the exact 1× (`perDrink` in `src/lib/amounts.ts`), and the card opens at N× so it matches the source. A recipe saved at the wrong size is fixed by editing it and picking the number. No DB change
+51. ✅ Angostura is a tracked bottle — no longer a staple we always have, so it can be added, sized (4 oz), run low and go on the shopping list like other bitters. Drinks that need it are ready only when it's in our bar; lines marked optional still don't count. No DB change
+52. ✅ Recipes that serve more than one — the recipe helper reads how many drinks a recipe makes ("Serves 2", or a page's `recipeYield`) and keeps its amounts as written. "This recipe makes … drinks" on the add and edit forms is saved as the exact 1× (`perDrink` in `src/lib/amounts.ts`), and the card opens at N× so it matches the source. A recipe saved at the wrong size is fixed by editing it and picking the number. No DB change
 
 ## Future ideas (not yet scheduled)
 

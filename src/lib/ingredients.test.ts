@@ -45,7 +45,7 @@ describe("ingredient catalog", () => {
   it("marks only John's chosen staples (plus plain sugar) as always-on-hand", () => {
     const staples = INGREDIENTS.filter((i) => i.staple).map((i) => i.id).sort();
     expect(staples).toEqual(
-      ["angostura-bitters", "grapefruit-juice", "lemon-juice", "lime", "orange-juice", "saline", "soda-water", "sugar", "water"].sort()
+      ["grapefruit-juice", "lemon-juice", "lime", "orange-juice", "saline", "soda-water", "sugar", "water"].sort()
     );
   });
 
