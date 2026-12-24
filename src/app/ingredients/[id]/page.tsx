@@ -17,11 +17,14 @@ import { listHref } from "@/lib/list";
 import { byListOrder } from "@/lib/order";
 import { totalWineSearchUrl, WINEXPRESS } from "@/lib/stores";
 import { rankCocktails } from "@/lib/tasting";
+import { standInsFor } from "@/lib/also-styles";
+import { loadCustomStyles } from "@/lib/server/custom-styles";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: PageProps<"/ingredients/[id]">): Promise<Metadata> {
   const { id } = await params;
+  await loadCustomStyles();
   const ingredient = getIngredient(id);
   return { title: ingredient ? ingredient.name : "Ingredient not found" };
 }
@@ -55,6 +58,7 @@ export default async function IngredientPage({ params, searchParams }: PageProps
   const { id } = await params;
   const sp = await searchParams;
   const { shopping } = sp;
+  await loadCustomStyles();
   const ingredient = getIngredient(id);
   if (!ingredient) notFound();
   const back = recipeReturn(sp);
@@ -99,9 +103,11 @@ export default async function IngredientPage({ params, searchParams }: PageProps
   const stock = level && [describeLeft(level), sparesOf(level) > 0 ? `+ ${describeSpares(level)}` : null].filter(Boolean).join(" ");
   const rum = styleCategory(id);
 
-  // What in our bar answers for this ingredient: the style itself, plus (for
+  // What in our bar answers for this ingredient: the style itself, any
+  // bottle we said also counts as it, plus (for
   // rums) any other bar rum with the same Smuggler's Cove number.
-  const sameNumber = rum && cabinet ? await barRumsInCategory(id, rum.category.id) : [];
+  const standIns = bar ? standInsFor(id, bar.also) : [];
+  const sameNumber = rum && cabinet ? (await barRumsInCategory(id, rum.category.id)).filter((r) => !standIns.includes(r.ingredientId)) : [];
   const backDrink = back ? drinks?.find((d) => d.slug === back.slug) : undefined;
 
   return (
@@ -174,7 +180,7 @@ export default async function IngredientPage({ params, searchParams }: PageProps
           <h2 id="bar-heading" className="text-sm font-bold uppercase tracking-wide text-ink-soft">
             In our bar
           </h2>
-          {owned || sameNumber.length > 0 ? (
+          {owned || standIns.length > 0 || sameNumber.length > 0 ? (
             <ul className="mt-2 flex flex-col divide-y divide-teal/10">
               {owned && (
                 <li className="flex items-center gap-3 py-2 text-sm text-ink">
@@ -186,6 +192,21 @@ export default async function IngredientPage({ params, searchParams }: PageProps
                   <span className="shrink-0 rounded-full bg-teal-deep px-2.5 py-1 text-xs font-bold text-white">Exact style</span>
                 </li>
               )}
+              {standIns.map((s) => (
+                <li key={s} className="flex items-center gap-3 py-2 text-sm text-ink">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <Link
+                      href={`/ingredients/${s}${back?.query ?? ""}`}
+                      prefetch={false}
+                      className="font-semibold underline decoration-teal/40 underline-offset-4 hover:decoration-teal"
+                    >
+                      {cabinet.get(s) || (getIngredient(s)?.name ?? s)}
+                    </Link>
+                    {cabinet.get(s) && <span className="text-xs text-ink-faint">{getIngredient(s)?.name ?? s}</span>}
+                  </span>
+                  <span className="shrink-0 rounded-full border border-teal/40 px-2.5 py-1 text-xs font-bold text-teal-deep">Also counts as this</span>
+                </li>
+              ))}
               {sameNumber.map((r) => (
                 <li key={r.ingredientId} className="flex items-center gap-3 py-2 text-sm text-ink">
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -209,7 +230,7 @@ export default async function IngredientPage({ params, searchParams }: PageProps
           )}
           {sameNumber.length > 0 && (
             <p className="mt-3 text-xs text-ink-faint">
-              {owned ? "Also in our bar with" : "Not this exact style, but in our bar with"} the same Smuggler&apos;s Cove number,
+              {owned || standIns.length > 0 ? "Also in our bar with" : "Not this exact style, but in our bar with"} the same Smuggler&apos;s Cove number,
               so {sameNumber.length === 1 ? "it should" : "they should"} work in its place.
             </p>
           )}
@@ -257,7 +278,7 @@ export default async function IngredientPage({ params, searchParams }: PageProps
           </p>
           </>
         ) : (
-          <p className="mt-2 text-sm italic text-ink-faint">{noBrandsNote(ingredient.family)}</p>
+          <p className="mt-2 text-sm italic text-ink-faint">{ingredient.custom ? "A style one of us added for a bottle the catalog didn't have." : noBrandsNote(ingredient.family)}</p>
         )}
         {ingredient.brandsSource && (
           <p className="mt-3 text-xs text-ink-faint">

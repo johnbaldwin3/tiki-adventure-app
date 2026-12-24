@@ -10,7 +10,7 @@ import type { Person } from "@/lib/people";
 import { getPeople } from "@/lib/people-data";
 import { getStyleTag } from "@/lib/styles";
 import { shortIngredientName } from "@/components/suggestion-card";
-import { fetchCabinet } from "@/lib/cabinet-data";
+import { fetchCabinet, fetchOnHand } from "@/lib/cabinet-data";
 import { drinkAvailability } from "@/lib/cabinet";
 import {
   computeTasterProfile,
@@ -243,7 +243,7 @@ export default async function TasterPage({ params, searchParams }: PageProps<"/t
     collection = parseCollection(sp.c, collections);
     const scoped = inCollection(records, collection);
     profile = computeTasterProfile(scoped, person.initials);
-    const have = cabinet && cabinet.size > 0 ? new Set(cabinet.keys()) : null;
+    const have = cabinet && cabinet.size > 0 ? await fetchOnHand() : null;
     barKnown = !!have;
     picks = suggestForTaster(
       scoped,

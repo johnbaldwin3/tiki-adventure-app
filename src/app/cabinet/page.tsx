@@ -7,8 +7,10 @@ import { summarizeCabinet } from "@/lib/cabinet";
 import {
   fetchBar,
   fetchCabinet,
+  fetchOnHand,
   fetchShoppingList,
   type Cabinet,
+  type Inventory,
 } from "@/lib/cabinet-data";
 import { ShoppingButton, ShoppingStatus } from "@/components/shopping-button";
 import { BoughtIt, BoughtStatus } from "@/components/bought-it";
@@ -122,15 +124,13 @@ export default async function CabinetPage({
     );
   }
 
-  const summary = summarizeCabinet(records, new Set(cabinet.keys()));
-  const inventory =
-    (
-      await fetchBar().catch((err) => {
-        unstable_rethrow(err);
-        console.error("cabinet: failed to load levels", err);
-        return null;
-      })
-    )?.inventory ?? new Map();
+  const summary = summarizeCabinet(records, (await fetchOnHand()) ?? new Set(cabinet.keys()));
+  const bar = await fetchBar().catch((err) => {
+    unstable_rethrow(err);
+    console.error("cabinet: failed to load levels", err);
+    return null;
+  });
+  const inventory: Inventory = bar?.inventory ?? new Map();
   // Sizes we have a barcode for: buying another size asks for its barcode.
   const barcodeSizes = await fetchBarcodeSizes();
   const name = (id: string) => getIngredient(id)?.name ?? id;
@@ -383,6 +383,7 @@ export default async function CabinetPage({
                     </span>
                     <span className="flex flex-col items-end gap-0.5 text-right text-xs text-ink-soft">
                       {bottle && <span>{bottle}</span>}
+                      {bar?.also.has(id) && <span>Also counts as {bar.also.get(id)!.map(name).join(", ")}</span>}
                       {sparesOf(inventory.get(id)) > 0 && (
                         <span className="font-semibold text-teal-deep">+ {describeSpares(inventory.get(id))}</span>
                       )}

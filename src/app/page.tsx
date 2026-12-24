@@ -8,7 +8,7 @@ import { SearchBox } from "@/components/search-box";
 import { StyleFilter } from "@/components/style-filter";
 import { matchesStyles, parseStyleFilter } from "@/lib/styles";
 import { SuggestionCard } from "@/components/suggestion-card";
-import { fetchBar, fetchCabinet } from "@/lib/cabinet-data";
+import { fetchBar, fetchCabinet, fetchOnHand } from "@/lib/cabinet-data";
 import { isLow, sparesOf } from "@/lib/inventory";
 import { type CocktailRecord } from "@/lib/cocktails";
 import { fetchCocktailRecords } from "@/lib/cocktails-data";
@@ -217,7 +217,7 @@ export default async function Page({ searchParams }: PageProps<"/">) {
   const showWelcomeCard = !!me && !isWelcomeHidden((await cookies()).get(WELCOME_COOKIE)?.value);
   const tryNext = loadError
     ? []
-    : suggestNext(listed, { have: cabinet ? new Set(cabinet.keys()) : null, limit: 3 });
+    : suggestNext(listed, { have: cabinet ? await fetchOnHand() : null, limit: 3 });
 
   const kpis = [
     {

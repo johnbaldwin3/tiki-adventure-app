@@ -21,6 +21,8 @@ import {
 } from "./actions";
 import { BarcodeCamera } from "./barcode-camera";
 import { BarcodeField } from "@/components/barcode-field";
+import { AlsoStyles } from "@/components/also-styles";
+import { NewStyleFields } from "@/components/new-style-fields";
 import { SizePicker } from "@/components/size-picker";
 
 export interface CatalogGroup {
@@ -29,7 +31,7 @@ export interface CatalogGroup {
 }
 
 /** What's in our bar now, per style: so a bottle of something we have can go in as a spare (or replace it). */
-export type CurrentBar = Record<string, { bottle: string | null; left: string | null; spares: number }>;
+export type CurrentBar = Record<string, { bottle: string | null; left: string | null; spares: number; also: string[] }>;
 
 const describeNow = (now: CurrentBar[string]) =>
   `${now.bottle ? `: ${now.bottle}` : ""}${now.left ? ` (${now.left})` : ""}${now.spares > 0 ? `, plus ${now.spares} ${now.spares === 1 ? "spare" : "spares"}` : ""}`;
@@ -231,6 +233,10 @@ function BottleReview({
   const [warnings, setWarnings] = useState(draft.warnings);
   // Once the taster picks a style themselves (or one is filled in), typing no longer changes it.
   const [styleChosen, setStyleChosen] = useState(!typed || !!draft.catalogId);
+  // Nothing in the list fits: they're naming a new style instead (it replaces the list's pick).
+  const [makingStyle, setMakingStyle] = useState(false);
+  // Other styles it counts as (null until they touch it: a bottle we're replacing starts with what ours had).
+  const [also, setAlso] = useState<string[] | null>(null);
   const [filledBy, setFilledBy] = useState<FilledBy>(initialFilledBy);
   // Suggestions show while typing, and hide once one is picked.
   const [suggesting, setSuggesting] = useState(false);
@@ -277,8 +283,8 @@ function BottleReview({
     }
   };
   // A bottle of something we already have, going in as a sealed spare.
-  const asSpare = !!style && !!current[style] && mode === "spare";
-  const mixer = isMixer(style);
+  const asSpare = !makingStyle && !!style && !!current[style] && mode === "spare";
+  const mixer = !makingStyle && isMixer(style);
   const canAskAi = typed && product.trim().length >= 3 && ai.triedFor !== product.trim() && (!style || !size);
 
   return (
@@ -342,31 +348,66 @@ function BottleReview({
         </p>
       </div>
       <div>
-        <label htmlFor="catalogId" className="text-sm font-semibold text-ink">
-          Style in our catalog
-        </label>
-        <StyleSelect
-          id="catalogId"
-          name="catalogId"
-          value={style}
-          catalog={catalog}
-          describedBy={filledBy ? "style-filled" : undefined}
-          onChange={(v) => {
-            setStyle(v);
-            setStyleChosen(true);
-            setFilledBy(null);
-          }}
-        />
-        {filledBy && style && (
+        {makingStyle ? (
+          <p className="text-sm font-semibold text-ink">New style</p>
+        ) : (
+          <label htmlFor="catalogId" className="text-sm font-semibold text-ink">
+            Style in our catalog
+          </label>
+        )}
+        {makingStyle ? (
+          <div className="mt-1 rounded-xl border border-teal/20 p-3">
+            <NewStyleFields idPrefix="new-style" autoFocus />
+            <button
+              type="button"
+              onClick={() => setMakingStyle(false)}
+              className="mt-2 text-sm font-semibold text-teal underline underline-offset-2"
+            >
+              Pick from the list instead
+            </button>
+          </div>
+        ) : (
+          <>
+            <StyleSelect
+              id="catalogId"
+              name="catalogId"
+              value={style}
+              catalog={catalog}
+              describedBy={filledBy ? "style-filled" : undefined}
+              onChange={(v) => {
+                setStyle(v);
+                setStyleChosen(true);
+                setFilledBy(null);
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => setMakingStyle(true)}
+              className="mt-1 text-sm font-semibold text-teal underline underline-offset-2"
+            >
+              Not in the list? Make a new style
+            </button>
+          </>
+        )}
+        {!makingStyle && filledBy && style && (
           <p id="style-filled" className="text-xs text-ink-faint">
             {FILLED_NOTE[filledBy]}
           </p>
         )}
-        {typed && !style && (
-          <p className="text-xs text-ink-faint">Pick the closest style. The bottle name is saved as you typed it.</p>
+        {!makingStyle && typed && !style && (
+          <p className="text-xs text-ink-faint">Pick its style, or make a new one if nothing fits. The bottle name is saved as you typed it.</p>
         )}
-        <AlreadyHave current={current} id={style} name="mode" mode={mode} onChange={setMode} />
+        {!makingStyle && <AlreadyHave current={current} id={style} name="mode" mode={mode} onChange={setMode} />}
       </div>
+      {/* A spare is the same thing as our open bottle, so it counts as whatever that does. */}
+      {!asSpare && (
+        <AlsoStyles
+          groups={catalog}
+          mainId={makingStyle ? "" : style}
+          value={also ?? (makingStyle ? [] : (current[style]?.also ?? []))}
+          onChange={setAlso}
+        />
+      )}
       <div>
         <label htmlFor="sizeMl" className="text-sm font-semibold text-ink">
           Bottle size

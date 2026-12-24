@@ -41,6 +41,7 @@ export default async function ScanPage({ searchParams }: PageProps<"/cabinet/sca
         bottle,
         left: describeLeft(bar!.inventory.get(id) ?? { sizeMl: null, remainingMl: null }),
         spares: sparesOf(bar!.inventory.get(id)),
+        also: bar!.also.get(id) ?? [],
       },
     ])
   );

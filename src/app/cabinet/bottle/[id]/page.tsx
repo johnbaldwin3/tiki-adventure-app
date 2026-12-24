@@ -15,13 +15,17 @@ import { OpenSpareButton, SpareStatus } from "@/components/open-spare";
 import { SizePicker } from "@/components/size-picker";
 import { VolumeField } from "@/components/volume-field";
 import { BarcodeField } from "@/components/barcode-field";
+import { AlsoStylesField } from "@/components/also-styles";
+import { NewStyleFields } from "@/components/new-style-fields";
 import { barcodeForBottle, fetchBarcodeSizes } from "@/lib/server/barcode-lookup";
+import { loadCustomStyles } from "@/lib/server/custom-styles";
 import { removeBottle, removeSpare, saveBottle } from "../../inventory-actions";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: PageProps<"/cabinet/bottle/[id]">): Promise<Metadata> {
   const { id } = await params;
+  await loadCustomStyles();
   return { title: `Edit ${getIngredient(id)?.name ?? "bottle"}`, robots: { index: false } };
 }
 
@@ -32,6 +36,7 @@ const field = "mt-1 w-full rounded-xl border border-teal bg-card px-3 py-2 text-
 export default async function BottlePage({ params, searchParams }: PageProps<"/cabinet/bottle/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
+  await loadCustomStyles();
   const ingredient = getIngredient(id);
   if (!ingredient) notFound();
   const self = `/cabinet/bottle/${encodeURIComponent(id)}`;
@@ -107,6 +112,16 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
       {sp.bottle === "barcode" && (
         <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
           That barcode isn&apos;t valid. Check the numbers under the bars (12 or 13 digits), or clear it.
+        </FocusMessage>
+      )}
+      {sp.bottle === "style-name" && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          The new style needs a name with at least two letters.
+        </FocusMessage>
+      )}
+      {sp.bottle === "style-family" && (
+        <FocusMessage role="alert" className="rounded-2xl border border-coral/30 bg-card p-3 text-sm text-coral-deep shadow-sm">
+          Pick a group for the new style (for a ginger liqueur, that&apos;s Liqueurs).
         </FocusMessage>
       )}
       {sp.bottle === "percent" && (
@@ -202,7 +217,18 @@ export default async function BottlePage({ params, searchParams }: PageProps<"/c
               </optgroup>
             ))}
           </select>
+          <details className="mt-2 rounded-xl border border-teal/20 px-3 py-2" open={sp.bottle === "style-name" || sp.bottle === "style-family"}>
+            <summary className="cursor-pointer text-sm font-semibold text-teal-deep">Not in the list? Make a new style</summary>
+            <div className="mt-3">
+              <NewStyleFields idPrefix="new-style" />
+            </div>
+          </details>
         </div>
+        <AlsoStylesField
+          groups={groups.map((g) => ({ family: g.family, items: g.items.map((i) => ({ id: i.id, name: i.name })) }))}
+          mainId={id}
+          initial={bar.also.get(id) ?? []}
+        />
         <div>
           <label htmlFor="bottle" className="text-xs font-semibold text-ink-soft">
             Which bottle <span className="font-normal">(brand and name, optional)</span>
